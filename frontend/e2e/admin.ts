@@ -46,7 +46,9 @@ export const pickOption = async (page: Page, field: Locator, name: string) => {
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     if (atEnd && (await option.count()) === 0) break
   }
+  // A multi-select menu stays open after a pick, so only a single-select one is expected to close
+  const multiple = (await list.getAttribute('aria-multiselectable')) === 'true'
   await option.click()
   // Wait for the menu to close so it cannot cover the next field (which may also still be disabled until this pick settles)
-  await expect(list).toBeHidden()
+  if (!multiple) await expect(list).toBeHidden()
 }
