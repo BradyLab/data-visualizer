@@ -39,16 +39,22 @@ Fill in `.env` as described in the file, plus these (15 GB server: leave room fo
 
     mkdir -p /home/<user>/dv-data && chown 1000:1000 /home/<user>/dv-data
     docker compose -f docker-compose.prod.yml up -d --build      # or set IMAGE_PREFIX and run `docker compose ... pull` first
-    curl -s http://127.0.0.1:8080/health                         # answers through Caddy
+    curl -s -H "Host: data.example.org" http://127.0.0.1:8080/health   # answers through Caddy (it only answers for its own host name)
 
 ## 4. Point Apache at it
-    for t in std ssl; do
-      d=/etc/apache2/conf.d/userdata/$t/2_4/<user>/data.example.org; mkdir -p "$d"; cp deploy/cpanel/apache-proxy.conf "$d/dv.conf"
-    done
+Only the HTTPS vhost proxies to the app; the HTTP one just redirects to HTTPS (the include tells the app the visitor used HTTPS, which would be
+false on port 80).
+
+    d=/etc/apache2/conf.d/userdata/ssl/2_4/<user>/<domain>; mkdir -p "$d"; cp deploy/cpanel/apache-proxy.conf "$d/dv.conf"
     /scripts/ensure_vhost_includes --user=<user>     # checks the config and rebuilds httpd.conf
     systemctl restart httpd                          # (or: /scripts/restartsrv_httpd)
-Open https://data.example.org. If it shows the cPanel default page or a 503, check `curl -s http://127.0.0.1:8080/health` first (the stack),
+
+Then turn on "Force HTTPS Redirect" for the domain (cPanel > Domains), so http:// goes to https://.
+The folder names must be the cPanel user from `grep <domain> /etc/userdomains`, and the domain exactly as cPanel lists it.
+Open https://data.example.org. If it shows the cPanel default page or a 503, check `curl -s -H "Host: <domain>" http://127.0.0.1:8080/health` first (the stack),
 then `tail /var/log/apache2/error_log` (the proxy).
+To test from the server itself, connect to the address the domain's vhost listens on (`httpd -S | grep <domain>`; behind NAT it is a private
+address such as 10.0.2.15, NOT 127.0.0.1, which is the server host name's vhost): `curl -skI --resolve <domain>:443:<that address> https://<domain>/health`.
 The visitor address check: log in wrongly a few times from two networks; the backend log (`docker compose -f docker-compose.prod.yml logs backend`)
 must show each visitor's own address, not 172.x. If it shows 172.x for everybody, TRUST_PROXY or TRUSTED_PROXIES is not set.
 
