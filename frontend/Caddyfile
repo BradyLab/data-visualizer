@@ -1,7 +1,15 @@
 # Caddy in front of everything (the web service of docker-compose.prod.yml).
 # DOMAIN is the public host name, for example data.example.org: it must point at this server, and ports 80 and 443 must be open, so Caddy
 # can get and renew its HTTPS certificate on its own. Use DOMAIN=localhost to try the stack locally (Caddy then makes a local certificate).
+# Behind another web server that does the HTTPS (cPanel's Apache): SITE_ADDRESS=http://<DOMAIN> makes Caddy serve plain HTTP, and TRUSTED_PROXIES
+# (private_ranges) makes it keep the X-Forwarded-For and -Proto that server sends instead of replacing them with its own address.
 # Not behind a CDN proxy such as Cloudflare's free plan: it caps request bodies at 100 MB and would break the multi-GB uploads.
+{
+	servers {
+		trusted_proxies static {$TRUSTED_PROXIES:127.0.0.1/32}
+	}
+}
+
 {$DOMAIN} {
 	encode zstd gzip
 

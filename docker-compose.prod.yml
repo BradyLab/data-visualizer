@@ -25,12 +25,17 @@ services:
       context: .
       dockerfile: frontend/Dockerfile
     image: ${IMAGE_PREFIX:-data-visualizer}-web:${IMAGE_TAG:-latest}
+    # The defaults publish 80 and 443 to the world. Behind another web server (cPanel's Apache, see deploy/cpanel/README.md) .env moves them
+    # to loopback ports and turns Caddy's own HTTPS off
     ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
+      - "${WEB_HTTP_PUBLISH:-80}:80"
+      - "${WEB_HTTPS_PUBLISH:-443}:443"
+      - "${WEB_HTTPS_PUBLISH:-443}:443/udp"
     environment:
-      DOMAIN: ${DOMAIN:?set DOMAIN in .env (see .env.prod.example)}
+      # Caddy's site address: the bare host name means automatic HTTPS; SITE_ADDRESS=http://<host name> means plain HTTP (TLS done in front)
+      DOMAIN: ${SITE_ADDRESS:-${DOMAIN:?set DOMAIN in .env (see .env.prod.example)}}
+      # Proxies in front of Caddy whose X-Forwarded-For and -Proto Caddy believes (see the Caddyfile). Loopback only unless set
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1/32}
     volumes:
       # Certificates and Caddy's state: losing them only means getting new certificates
       - caddy-data:/data
@@ -52,8 +57,8 @@ services:
       API_PORT: "3001"
       BACKEND_URL: https://${DOMAIN}
       FRONTEND_URL: https://${DOMAIN}
-      # One proxy (Caddy) in front: the login and websocket rate limits then see each client's own address
-      TRUST_PROXY: "1"
+      # One proxy (Caddy) in front: the login and websocket rate limits then see each client's own address. 2 when Apache is in front of Caddy
+      TRUST_PROXY: ${TRUST_PROXY:-1}
       DB_HOST: postgres
       DB_PORT: "5432"
       DB_NAME: data_visualizer
