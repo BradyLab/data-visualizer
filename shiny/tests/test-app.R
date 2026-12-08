@@ -269,6 +269,15 @@ test("decorative_icon hides the icon from screen readers without the ARIA that c
   expect(!grepl("aria-label", html, fixed = TRUE), "the 'download icon' label is gone")
 })
 
+test("every plot kind has a help text and a help link (the (?) and Help under each chart)", {
+  kinds <- c(app$SUPPORTED_PLOTS, "TissueCells")
+  expect_equal(sort(names(app$PLOT_HELP)), sort(kinds))
+  expect_equal(sort(names(app$HELP_URLS)), sort(kinds))
+  expect(all(nzchar(app$PLOT_HELP)), "a help text is empty")
+  expect(all(grepl("^https?://", app$HELP_URLS)), "a help link is not a web address")
+  expect(!anyDuplicated(app$HELP_URLS), "two plot kinds share a help link")
+})
+
 test("the page declares its language and title, and has a live region for what Update plots did", {
   # The page as Shiny serves it (the title and lang are only added when it is rendered; renderPage is internal, but it is what shinyApp calls)
   html <- paste(shiny:::renderPage(app$ui), collapse = "")

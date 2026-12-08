@@ -278,7 +278,10 @@ ordered_levels <- function(table, column, values) {
 # rest paints the Update plots button, the chart width box and the label checkbox in the accent color.
 ACCENT <- "#103819"
 # Where the Help link under each chart points: the documentation page of the plot kind (the anchors are the lowercase kind, as in #umap)
-HELP_URL <- Sys.getenv("HELP_URL", "https://docs.google.com/document/d/1VB1B6OtJmUqrp9LV7py-gPYMQm0WqmPKwHOjb4I01S0/edit?pli=1&tab=t.h5arv6ibis4c#heading=h.h1961yf13ari")
+HELP_URL <- Sys.getenv(
+  "HELP_URL",
+  "https://docs.google.com/document/d/1VB1B6OtJmUqrp9LV7py-gPYMQm0WqmPKwHOjb4I01S0/edit?pli=1&tab=t.h5arv6ibis4c#heading=h.h1961yf13ari"
+)
 
 # What each plot is, shown by the (?) under it
 PLOT_HELP <- c(
@@ -741,7 +744,12 @@ server <- function(input, output, session) {
           style = "display: flex; gap: 6px; align-items: center;",
           span("Save as", style = "font-size: 12px;"),
           lapply(names(DOWNLOAD_FORMATS), function(ext) {
-            downloadButton(paste0("download_", id, "_", ext), DOWNLOAD_FORMATS[[ext]], class = "btn-sm btn-default", icon = decorative_icon("download"))
+            downloadButton(
+              paste0("download_", id, "_", ext),
+              DOWNLOAD_FORMATS[[ext]],
+              class = "btn-sm btn-default",
+              icon = decorative_icon("download")
+            )
           })
         )
       }
@@ -1105,7 +1113,9 @@ server <- function(input, output, session) {
       p <- p +
         scale_color_manual(values = colorblind_palette(nlevels(df$color)), drop = FALSE) +
         guides(color = guide_legend(override.aes = list(size = 3), ncol = if (isTRUE(legend$bottom)) legend$ncol))
-      if (isTRUE(legend$bottom)) p <- p + theme(legend.position = "bottom")
+      if (isTRUE(legend$bottom)) {
+        p <- p + theme(legend.position = "bottom")
+      }
       if (split) p + facet_wrap(~spl, ncol = min(nlevels(df$spl), 4)) else p
     }
   }
