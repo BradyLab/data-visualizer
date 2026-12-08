@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Create/edit dataset page: the same form is used for /new and /dataset/:datasetURL/edit (files are uploaded after the dataset itself is saved)
-import { computed, onMounted, ref, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import axios from "axios";
 import { FileTypes } from "@commons/file";
 import { DatasetPlots, DatasetStatus, DatasetVisibility, datasetUrlError, slugify, type IDataset } from "@commons/dataset";
@@ -57,7 +57,7 @@ const rdsUpdates = ref("");
 const EDITABLE_FIELDS = ["name", "url", "description", "doi", "attribution", "plots"] as const;
 const snapshot = (d: IDataset) => JSON.stringify(EDITABLE_FIELDS.map((field) => d[field]));
 // Snapshot of the saved dataset the form started from; replaced after the user's own save so that is not mistaken for someone else's change
-let baseline = "";
+const baseline = ref(snapshot(dataset.value));
 // Another user saved different values while this form was open (saving now would overwrite them)
 const changedElsewhere = ref(false);
 // The dataset was deleted (or the viewer lost access to it) while this form was open, so it can no longer be saved
@@ -149,7 +149,7 @@ onMounted(async () => {
         }
         // Copy so edits don't change the store's cached dataset before saving
         dataset.value = { ...found, plots: [...found.plots] };
-        baseline = snapshot(found);
+        baseline.value = snapshot(found);
     } catch {
         error.value = "Unable to load the dataset. Please try again.";
     } finally {
@@ -168,7 +168,7 @@ watch(
             return;
         }
         if (current.id !== dataset.value.id) return;
-        if (snapshot(current) !== baseline) changedElsewhere.value = true;
+        if (snapshot(current) !== baseline.value) changedElsewhere.value = true;
         // The url slug was changed by someone else: keep the address bar on the dataset's current url
         if (current.url !== editingUrl.value) router.replace(`/dataset/${current.url}/edit`);
     }
@@ -185,12 +185,32 @@ watch(
     }
 );
 
+// Unsaved changes: edited fields, picked files or .rds notes. Leaving the page (reload, close, or in-app navigation) then asks first
+const hasUnsavedChanges = computed(
+    () =>
+        snapshot(dataset.value) !== baseline.value ||
+        firstFile(coverFile.value) !== null ||
+        firstFile(rdsFile.value) !== null ||
+        firstFile(tissueMapFile.value) !== null ||
+        rdsUpdates.value.trim() !== ""
+);
+const shouldWarn = () => hasUnsavedChanges.value && !saving.value && !deleting.value && !removed.value;
+function warnBeforeUnload(event: BeforeUnloadEvent) {
+    if (!shouldWarn()) return;
+    event.preventDefault();
+    // Older browsers need returnValue set to show their own generic prompt
+    event.returnValue = "";
+}
+window.addEventListener("beforeunload", warnBeforeUnload);
+onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnload));
+onBeforeRouteLeave(() => !shouldWarn() || window.confirm("You have unsaved changes. Leave this page without saving?"));
+
 // Replaces the form with the version someone else saved, discarding the local edits
 function loadTheirVersion() {
     const theirs = datasetStore.currentDataset;
     if (!theirs) return;
     dataset.value = { ...theirs, plots: [...theirs.plots] };
-    baseline = snapshot(theirs);
+    baseline.value = snapshot(theirs);
     changedElsewhere.value = false;
 }
 
@@ -213,7 +233,7 @@ async function save() {
             : await datasetStore.addDataset({ ...fields, owner: d.owner, visibility: d.visibility });
         // The dataset exists now; from here on a retry must update it rather than create it again
         dataset.value.id = saved.id;
-        baseline = snapshot(saved);
+        baseline.value = snapshot(saved);
         changedElsewhere.value = false;
         try {
             const cover = firstFile(coverFile.value);
