@@ -79,8 +79,8 @@ async function submit() {
                   : "Unable to change your password. Please try again.";
     } finally {
         saving.value = false;
-        datasetStore.fetchDatasets();
-        permissionStore.fetchMine(auth.user.id);
+        datasetStore.fetchDatasets().catch(() => {});
+        permissionStore.fetchMine(auth.user.id).catch(() => {});
     }
 }
 </script>
