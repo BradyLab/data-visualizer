@@ -272,10 +272,8 @@ test("decorative_icon hides the icon from screen readers without the ARIA that c
 test("every plot kind has a help text and a help link (the (?) and Help under each chart)", {
   kinds <- c(app$SUPPORTED_PLOTS, "TissueCells")
   expect_equal(sort(names(app$PLOT_HELP)), sort(kinds))
-  expect_equal(sort(names(app$HELP_URLS)), sort(kinds))
   expect(all(nzchar(app$PLOT_HELP)), "a help text is empty")
-  expect(all(grepl("^https?://", app$HELP_URLS)), "a help link is not a web address")
-  expect(!anyDuplicated(app$HELP_URLS), "two plot kinds share a help link")
+  expect(grepl("^https?://", app$HELP_URL), "the help link is not a web address")
 })
 
 test("the page declares its language and title, and has a live region for what Update plots did", {

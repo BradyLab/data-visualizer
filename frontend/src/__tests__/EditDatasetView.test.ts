@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("vue-router", () => ({
     useRoute: () => mocks.route,
     useRouter: () => ({ push: mocks.push, replace: mocks.replace }),
+    onBeforeRouteLeave: vi.fn(),
 }));
 vi.mock("@src/stores/auth", () => ({ useAuthStore: () => mocks.auth }));
 vi.mock("@src/stores/dataset", () => ({ useDatasetStore: () => mocks.dataset }));
