@@ -277,9 +277,27 @@ ordered_levels <- function(table, column, values) {
 # html/body: the parent sizes the iframe to the content, so the page itself never scrolls. .options-row lays out the option controls; the
 # rest paints the Update plots button, the chart width box and the label checkbox in the accent color.
 ACCENT <- "#103819"
+# Where the Help link under each chart points: the documentation page of the plot kind (the anchors are the lowercase kind, as in #umap)
+HELP_URL <- Sys.getenv("HELP_URL", "https://docs.google.com/document/d/1VB1B6OtJmUqrp9LV7py-gPYMQm0WqmPKwHOjb4I01S0/edit?pli=1&tab=t.h5arv6ibis4c#heading=h.h1961yf13ari")
+
+# What each plot is, shown by the (?) under it
+PLOT_HELP <- c(
+  UMAP = "UMAP: a 2D map of the cells, where cells with similar expression sit close together. Cells are colored by group; with genes picked, a panel per gene colors the cells by expression (darker is higher) next to the same map colored by group.",
+  PCA = "PCA: the cells on the first two principal components, the two directions in which their expression varies most. Cells are colored by group; with genes picked, a panel per gene colors the cells by expression (darker is higher) next to the same map colored by group.",
+  ViolinPlot = "Violin plot: the distribution of a gene's expression in each cluster. A wider violin means more cells at that expression level.",
+  DotPlot = "Dot plot: a dot per gene and cluster. Its size is the percent of cells in the cluster expressing the gene, its color the scaled average expression.",
+  Heatmap = "Heatmap: a row per gene and a column per cell, grouped by the column picked in Group by. Colors show the scaled expression of the gene in the cell.",
+  TissuePlot = "Tissue plot: the tissue map with each outline filled with the average expression of the gene in the matching cell type, darker is higher; outlines with no matching cell type are grey.",
+  TissueCells = "Tissue map with cell types: each outline of the tissue map filled with its cell type; outlines with no matching cell type are grey."
+)
+
 STYLE <- paste0(
   "
 html, body { overflow-y: hidden; }
+.chart-help { position: relative; display: inline-block; }
+.chart-help-icon { border: 0; background: none; padding: 0 2px; color: #337ab7; font-size: 16px; line-height: 1; cursor: help; }
+.chart-help-tip { display: none; position: absolute; left: 0; bottom: 130%; z-index: 20; width: 300px; max-width: 80vw; padding: 8px 10px; border-radius: 4px; background: #222; color: #fff; font-size: 12px; line-height: 1.4; }
+.chart-help:hover .chart-help-tip, .chart-help-icon:focus + .chart-help-tip { display: block; }
 #generate { background-color: ",
   ACCENT,
   "; border-color: ",
@@ -686,20 +704,47 @@ server <- function(input, output, session) {
     300
   )
 
-  # Save as buttons under a chart, only for viewers with DOWNLOAD access or above
+  # The row under a chart: a (?) that says what the plot is (on hover and keyboard focus), a link to its documentation and, only for
+  # viewers with DOWNLOAD access or above, the Save as buttons
   download_buttons <- function(id, title) {
-    if (!can_download) {
-      return(NULL)
-    }
+    kind <- sub("^plot_", "", sub("_[0-9]+$", "", id))
+    help_text <- unname(PLOT_HELP[kind])
+    tip_id <- paste0("help-", id)
     div(
-      class = "chart-downloads",
-      role = "group",
-      `aria-label` = paste("Save the", title, "as an image"),
-      style = "display: flex; gap: 6px; align-items: center; margin-top: 4px;",
-      span("Save as", style = "font-size: 12px;"),
-      lapply(names(DOWNLOAD_FORMATS), function(ext) {
-        downloadButton(paste0("download_", id, "_", ext), DOWNLOAD_FORMATS[[ext]], class = "btn-sm btn-default", icon = decorative_icon("download"))
-      })
+      style = "display: flex; gap: 10px; align-items: center; margin-top: 4px; flex-wrap: wrap;",
+      tags$a(
+        href = paste0(HELP_URL, "#", tolower(kind)),
+        target = "_blank",
+        rel = "noopener noreferrer",
+        style = "font-size: 12px;",
+        `aria-label` = paste("Help for the", title, "(opens in a new tab)"),
+        "Help"
+      ),
+      if (!is.na(help_text)) {
+        span(
+          class = "chart-help",
+          tags$button(
+            type = "button",
+            class = "chart-help-icon",
+            `aria-label` = paste("What the", title, "shows"),
+            `aria-describedby` = tip_id,
+            decorative_icon("circle-question")
+          ),
+          span(id = tip_id, class = "chart-help-tip", role = "tooltip", help_text)
+        )
+      },
+      if (can_download) {
+        div(
+          class = "chart-downloads",
+          role = "group",
+          `aria-label` = paste("Save the", title, "as an image"),
+          style = "display: flex; gap: 6px; align-items: center;",
+          span("Save as", style = "font-size: 12px;"),
+          lapply(names(DOWNLOAD_FORMATS), function(ext) {
+            downloadButton(paste0("download_", id, "_", ext), DOWNLOAD_FORMATS[[ext]], class = "btn-sm btn-default", icon = decorative_icon("download"))
+          })
+        )
+      }
     )
   }
 
