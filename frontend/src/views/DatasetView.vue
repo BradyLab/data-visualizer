@@ -46,7 +46,10 @@ watch(descriptionEl, (el) => {
         descriptionObserver.observe(el);
     }
 });
-watch(() => datasetStore.currentDataset?.description, () => nextTick(measureDescription));
+watch(
+    () => datasetStore.currentDataset?.description,
+    () => nextTick(measureDescription)
+);
 onBeforeUnmount(() => descriptionObserver?.disconnect());
 
 // The viewer reports how tall its content is (postMessage) so the iframe grows to fit it; only messages from our own iframe count

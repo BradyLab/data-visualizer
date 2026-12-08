@@ -32,7 +32,7 @@ const AUTHORS = [
         links: [
             { label: "LinkedIn", icon: "mdi-linkedin", url: "https://www.linkedin.com/in/e3wright/" },
             { label: "GitHub", icon: "mdi-github", url: "https://github.com/lizwright06" },
-        ]
+        ],
     },
     {
         verbs: "With contributions",
@@ -40,7 +40,7 @@ const AUTHORS = [
         links: [
             { label: "LinkedIn", icon: "mdi-linkedin", url: "" },
             { label: "GitHub", icon: "mdi-github", url: "" },
-        ]
+        ],
     },
     // {
     //     verbs: "Built, Mainainted, With contributions, etc",
@@ -173,9 +173,7 @@ async function save() {
             <section aria-label="Built by" class="d-flex flex-column">
                 <h3 class="text-subtitle-1 font-weight-bold mt-3">Contributors</h3>
                 <div v-for="AUTHOR in AUTHORS" :key="AUTHOR.name">
-                    <span>
-                        {{ AUTHOR.verbs }} by {{ AUTHOR.name }}
-                    </span>
+                    <span> {{ AUTHOR.verbs }} by {{ AUTHOR.name }} </span>
                     <v-btn
                         v-for="link in AUTHOR.links"
                         :key="link.label"
