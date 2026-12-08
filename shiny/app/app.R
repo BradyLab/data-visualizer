@@ -974,7 +974,35 @@ server <- function(input, output, session) {
   # With genes there is a panel per gene (and per split value, genes down and splits across, like FeaturePlot's split.by) and group.by
   # does not apply, as in FeaturePlot; without genes the cells are colored by the group and split.by makes a panel per value.
   # One scatter chart of the plot data d: with genes a panel per gene, without them the cells colored by group i. title adds the group name
-  scatter_panel <- function(x, y, i = 1, d = plot_data(), title = FALSE, limits = NULL) {
+  # The groups the cells are colored by in group by chart i (one per group and split value when split), with each cell's group
+  group_levels <- function(d, i) {
+    grp <- d$cells[[paste0("grp", i)]]
+    lv <- level_order(d$group_cols[[i]], grp)
+    if (!is.null(d$splits)) {
+      # Each group in each panel is its own color and label (B_CTRL, B_STIM). Ordered by panel first, then group, so all of one panel's
+      # groups take the first stretch of the palette and the next panel's the following one
+      lv <- as.vector(outer(lv, d$splits, paste, sep = "_"))
+      grp <- paste(grp, d$cells$spl, sep = "_")
+      lv <- lv[lv %in% grp]
+    }
+    list(grp = grp, lv = lv)
+  }
+
+  # Where the legend of a chart colored by group goes: on the right while its keys fit in one column next to the chart, else below the
+  # chart in as many columns as fit across it (a long list of groups would otherwise wrap into columns that squeeze the plot away).
+  # height is what the chart needs for the legend below it
+  legend_info <- function(d, i, id) {
+    lv <- group_levels(d, i)$lv
+    key_height <- 22
+    if (length(lv) * key_height <= scatter_base_height(id) - 80) {
+      return(list(bottom = FALSE, height = 0))
+    }
+    key_width <- 30 + 7.5 * max(nchar(lv))
+    ncol <- max(1L, as.integer(floor((plot_width(id) - 20) / key_width)))
+    list(bottom = TRUE, ncol = ncol, height = as.integer(ceiling(length(lv) / ncol) * key_height + 30))
+  }
+
+  scatter_panel <- function(x, y, i = 1, d = plot_data(), title = FALSE, limits = NULL, legend = NULL) {
     shiny::validate(shiny::need(all(c(x, y) %in% names(d$cells)), paste("This dataset has no", x, "/", y, "coordinates.")))
     split <- !is.null(d$splits)
     if (length(d$genes) > 0) {
@@ -997,15 +1025,9 @@ server <- function(input, output, session) {
       }
       df <- df[order(!is.na(df$color), df$color), ]
     } else {
-      grp <- d$cells[[paste0("grp", i)]]
-      lv <- level_order(d$group_cols[[i]], grp)
-      if (split) {
-        # Each group in each panel is its own color and label (B_CTRL, B_STIM). Ordered by panel first, then group, so all of one panel's
-        # groups take the first stretch of the palette and the next panel's the following one
-        lv <- as.vector(outer(lv, d$splits, paste, sep = "_"))
-        grp <- paste(grp, d$cells$spl, sep = "_")
-        lv <- lv[lv %in% grp]
-      }
+      gl <- group_levels(d, i)
+      grp <- gl$grp
+      lv <- gl$lv
       df <- data.frame(x = d$cells[[x]], y = d$cells[[y]], color = factor(grp, levels = lv))
       if (split) df$spl <- factor(d$cells$spl, levels = d$scatter_splits)
     }
@@ -1037,23 +1059,27 @@ server <- function(input, output, session) {
       }
       p <- p +
         scale_color_manual(values = colorblind_palette(nlevels(df$color)), drop = FALSE) +
-        guides(color = guide_legend(override.aes = list(size = 3)))
+        guides(color = guide_legend(override.aes = list(size = 3), ncol = if (isTRUE(legend$bottom)) legend$ncol))
+      if (isTRUE(legend$bottom)) p <- p + theme(legend.position = "bottom")
       if (split) p + facet_wrap(~spl, ncol = min(nlevels(df$spl), 4)) else p
     }
   }
 
   # With genes picked the chart also holds the reference, the cells colored by the first group by column as without genes (Seurat's
   # DimPlot next to its FeaturePlot): one more panel before the gene panels, or a row above them when split (patchwork joins them)
-  scatter_plot <- function(x, y, i = 1) {
+  scatter_plot <- function(x, y, i = 1, id) {
     d <- plot_data()
     if (length(d$genes) == 0) {
-      return(scatter_panel(x, y, i, d))
+      return(scatter_panel(x, y, i, d, legend = legend_info(d, i, id)))
     }
+    legend <- legend_info(d, 1, id)
     ref_d <- d
     ref_d$genes <- character(0)
-    ref <- scatter_panel(x, y, 1, ref_d, title = TRUE)
+    ref <- scatter_panel(x, y, 1, ref_d, title = TRUE, legend = legend)
     if (!is.null(d$splits)) {
-      return(wrap_plots(list(ref, scatter_panel(x, y, 1, d)), ncol = 1, heights = c(1, length(d$genes))))
+      # Heights in pixels: the reference row with its legend, then a row per gene
+      panel <- grid_height(id, 1, length(d$splits))
+      return(wrap_plots(list(ref, scatter_panel(x, y, 1, d)), ncol = 1, heights = c(panel + legend$height, panel * length(d$genes))))
     }
     # One scale for all the genes, as when they are facets of one plot
     limits <- range(d$expr, na.rm = TRUE)
@@ -1064,14 +1090,15 @@ server <- function(input, output, session) {
       scatter_panel(x, y, 1, dk, limits = limits)
     })
     # guides = "collect" merges the identical color bars into one legend (the reference keeps its own)
-    wrap_plots(c(list(ref), gene_panels), ncol = ceiling(sqrt(length(gene_panels) + 1)), guides = "collect")
+    p <- wrap_plots(c(list(ref), gene_panels), ncol = ceiling(sqrt(length(gene_panels) + 1)), guides = "collect")
+    if (legend$bottom) p & theme(legend.position = "bottom") else p
   }
 
   n_genes <- function() max(1, length(selection()$genes))
   n_clusters <- function() if (length(selection()$cell_types)) length(selection()$cell_types) else length(all_clusters())
 
   # Rows and columns of panels in the UMAP / PCA plot, mirroring the facets in scatter_plot (an upper bound when cells are filtered out)
-  scatter_height <- function(id) {
+  scatter_base_height <- function(id) {
     sel <- selection()
     splits <- if (isTRUE(sel$split_by %in% names(group_counts()))) group_counts()[[sel$split_by]] else 0
     genes <- length(sel$genes) > 0
@@ -1088,6 +1115,12 @@ server <- function(input, output, session) {
       grid_height(id, ceiling((n_genes() + 1) / cols), cols)
     }
   }
+  # Plus the room for a legend below the chart when the groups are many
+  scatter_height <- function(id) {
+    i <- suppressWarnings(as.integer(sub("^.*_", "", id)))
+    legend <- tryCatch(legend_info(plot_data(), if (length(selection()$genes) > 0) 1 else i, id), error = function(e) list(height = 0))
+    as.integer(scatter_base_height(id) + legend$height)
+  }
 
   # One output per group by chart, plot_UMAP_1 ... plot_UMAP_<MAX_GROUP_PLOTS>; the page only holds as many as are picked
   for (i in seq_len(MAX_GROUP_PLOTS)) {
@@ -1099,7 +1132,7 @@ server <- function(input, output, session) {
           id <- paste0("plot_", spec[[1]], "_", i)
           output[[id]] <- renderPlot(height = function() scatter_height(id), alt = chart_alt(spec[[1]], i), {
             req(i <= n_group_plots())
-            remember(id, scatter_plot(spec[[2]], spec[[3]], i))
+            remember(id, scatter_plot(spec[[2]], spec[[3]], i, id))
           })
         })
       }
