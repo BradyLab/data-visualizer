@@ -1194,7 +1194,8 @@ server <- function(input, output, session) {
         legend.position = if (split) "right" else "none",
         strip.background = element_blank(),
         strip.placement = "outside",
-        strip.text.y.left = element_text(angle = 0)
+        strip.text.y.left = element_text(angle = 0),
+        axis.text.x = element_text(angle = 45, hjust = 1)
       )
     remember("plot_ViolinPlot", p)
   })
