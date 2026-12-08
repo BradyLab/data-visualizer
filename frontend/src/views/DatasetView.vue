@@ -28,6 +28,29 @@ const viewerLoading = ref(false);
 
 // The description is cut off at 2 lines until it is clicked
 const descriptionExpanded = ref(false);
+// The toggle is only needed when the text is actually cut off; measured while collapsed, and kept once expanded
+const descriptionEl = ref<HTMLElement | null>(null);
+const descriptionClamped = ref(false);
+let descriptionObserver: ResizeObserver | null = null;
+function measureDescription() {
+    const el = descriptionEl.value;
+    if (el && !descriptionExpanded.value) descriptionClamped.value = el.scrollHeight > el.clientHeight;
+}
+watch(descriptionEl, (el) => {
+    descriptionObserver?.disconnect();
+    descriptionObserver = null;
+    if (!el) return;
+    measureDescription();
+    if (typeof ResizeObserver !== "undefined") {
+        descriptionObserver = new ResizeObserver(measureDescription);
+        descriptionObserver.observe(el);
+    }
+});
+watch(
+    () => datasetStore.currentDataset?.description,
+    () => nextTick(measureDescription)
+);
+onBeforeUnmount(() => descriptionObserver?.disconnect());
 
 // The viewer reports how tall its content is (postMessage) so the iframe grows to fit it; only messages from our own iframe count
 const viewerFrame = ref<HTMLIFrameElement | null>(null);
@@ -194,16 +217,18 @@ watch(
                     color="primary"
                     prepend-icon="mdi-pencil"
                     @click="router.push(`/dataset/${datasetStore.currentDataset.url}/edit`)"
-                    >Edit</v-btn
                 >
+                    Edit
+                </v-btn>
                 <v-btn
                     v-if="permissionStore.canDownload(datasetStore.currentDataset)"
                     color="primary"
                     prepend-icon="mdi-download"
                     :loading="fileStore.downloading"
                     @click="downloadData"
-                    >Data</v-btn
                 >
+                    Raw Data
+                </v-btn>
             </v-col>
         </v-row>
         <v-row class="mt-0">
@@ -220,13 +245,14 @@ watch(
         <!-- Dataset description -->
         <div
             id="dataset-description"
+            ref="descriptionEl"
             class="text-body-large description"
             :class="{ 'description-clamped': !descriptionExpanded }"
         >
             {{ datasetStore.currentDataset.description }}
         </div>
         <v-btn
-            v-if="datasetStore.currentDataset.description"
+            v-if="descriptionClamped || descriptionExpanded"
             variant="text"
             size="small"
             class="mt-1"

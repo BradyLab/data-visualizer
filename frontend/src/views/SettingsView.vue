@@ -76,9 +76,7 @@ onMounted(() => {
 const managedDatasets = computed(() => datasetStore.datasets.filter((d) => permissionStore.canManage(d)));
 
 // Admins see every management page; others only see Permissions, and only if they own some dataset
-const canManagePermissions = computed(() => auth.isAdmin || datasetStore.datasets.some((d) => permissionStore.canManage(d)));
-
-// Value of the name field in the user settings form
+const canManagePermissions = computed(() => auth.isAdmin || managedDatasets.value.length > 0);
 
 // Vuetify validation rule factory: fails on empty or whitespace-only input
 const required = (label: string) => (v: string) => !!v?.trim() || `${label} is required`;

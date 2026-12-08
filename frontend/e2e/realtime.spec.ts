@@ -70,13 +70,13 @@ test('granting and revoking DOWNLOAD access shows and hides the Data button live
   await gotoLive(page, `/dataset/${dataset.url}`)
   await expect(page.getByRole('heading', { name: dataset.name })).toBeVisible()
   // A public dataset can be viewed, but not downloaded, without a DOWNLOAD permission
-  await expect(page.getByRole('button', { name: 'Data', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Raw Data', exact: true })).toHaveCount(0)
 
   await grant(request, lab, dataset.id, externalUser.id, PermissionOptions.DOWNLOAD)
-  await expect(page.getByRole('button', { name: 'Data', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Raw Data', exact: true })).toBeVisible()
 
   await revoke(request, lab, dataset.id, externalUser.id)
-  await expect(page.getByRole('button', { name: 'Data', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Raw Data', exact: true })).toHaveCount(0)
   await external.close()
 })
 

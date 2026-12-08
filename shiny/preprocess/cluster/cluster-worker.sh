@@ -55,7 +55,7 @@ cleanup() {
     local pid
     for pid in "${CHILDREN[@]:-}"; do [ -n "$pid" ] && kill "$pid" 2> /dev/null; done
     [ -n "$JOB_DIR" ] && rm -rf "$JOB_DIR"
-    rm -f "$CURL_CONFIG" "${BODY:-}"
+    rm -f "$CURL_CONFIG" "${BODY:-}" "${BODY:-}.headers"
 }
 trap 'cleanup' EXIT
 trap 'log "Stopped"; exit 143' INT TERM
@@ -163,15 +163,17 @@ run_job() {
     local name
     for name in cells genes expression column_levels scale_data; do
         [ -f "$JOB_DIR/out/dataset/$name.parquet" ] || continue
+        log "Uploading $name.parquet ($(stat -c %s "$JOB_DIR/out/dataset/$name.parquet") bytes)"
         status="$(curl -sS --config "$CURL_CONFIG" --retry 5 --retry-delay 15 --retry-all-errors -X PUT -H 'Expect:' \
-            -H 'Content-Type: application/octet-stream' -T "$JOB_DIR/out/dataset/$name.parquet" -o /dev/null \
+            -H 'Content-Type: application/octet-stream' -T "$JOB_DIR/out/dataset/$name.parquet" -o "$BODY" -D "$BODY.headers" \
             -w '%{http_code}' "$APP_URL/api/worker/jobs/$id/files/$name.parquet" 2> /dev/null || echo 000)"
         if [ "$status" = 410 ]; then
             log "The job was dropped by the app while uploading"
             return 0
         fi
         if [ "$status" != 204 ]; then
-            log "Uploading $name.parquet failed (HTTP $status)"
+            log "Uploading $name.parquet failed (HTTP $status). Response headers: $(head -c 600 "$BODY.headers" 2> /dev/null | tr '\r\n' '  ')"
+            log "Response body: $(head -c 300 "$BODY" 2> /dev/null | tr '\r\n' '  ')"
             report_failure "$id" "The large-memory worker could not upload the result ($name.parquet)"
             return 0
         fi

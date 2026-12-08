@@ -204,6 +204,32 @@ describe("dataset details", () => {
         expect(text).toContain("Attribution: Brady Lab 2025");
     });
 
+    describe("description toggle", () => {
+        // jsdom has no layout, so fake the heights the browser would report for a clamped description
+        const setHeights = (scroll: number, client: number) => {
+            vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(scroll);
+            vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(client);
+        };
+        const toggle = (wrapper: Awaited<ReturnType<typeof render>>) =>
+            wrapper.findAll("button").find((b) => /show (more|less)/i.test(b.text()));
+        afterEach(() => vi.restoreAllMocks());
+
+        it("hides the button when the description fits", async () => {
+            setHeights(40, 40);
+            find(dataset());
+            expect(toggle(await render())).toBeUndefined();
+        });
+
+        it("shows the button when the description is clamped and keeps it once expanded", async () => {
+            setHeights(120, 40);
+            find(dataset());
+            const wrapper = await render();
+            expect(toggle(wrapper)?.text()).toBe("Show more");
+            await toggle(wrapper)!.trigger("click");
+            expect(toggle(wrapper)?.text()).toBe("Show less");
+        });
+    });
+
     it("falls back to the owner id and leaves out an empty attribution", async () => {
         find(dataset({ ownerName: undefined, owner: "u9" }));
         const text = (await render()).text();

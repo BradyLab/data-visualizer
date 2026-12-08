@@ -12,6 +12,7 @@ library(jsonlite)
 library(openssl)
 library(ggplot2)
 library(scattermore)
+library(patchwork)
 library(ggPlantmap)
 
 PARQUET_DIR <- Sys.getenv("PARQUET_DIR", "/data/parquet")
@@ -238,6 +239,8 @@ ensure_contrast <- function(colors, min = 3) {
 }
 
 # Columns of cells.parquet that are not metadata to color by
+# Width in pixels of a UMAP or PCA chart while genes are picked
+GENE_CHART_WIDTH <- 1200L
 COORD_RE <- "^(umap|pca)_[0-9]+$"
 
 # Tells the page that embeds us how tall our content is, so its iframe can grow to fit it (the parent checks the message came from this
@@ -274,9 +277,30 @@ ordered_levels <- function(table, column, values) {
 # html/body: the parent sizes the iframe to the content, so the page itself never scrolls. .options-row lays out the option controls; the
 # rest paints the Update plots button, the chart width box and the label checkbox in the accent color.
 ACCENT <- "#103819"
+# Where the Help link under each chart points: the documentation page of the plot kind (the anchors are the lowercase kind, as in #umap)
+HELP_URL <- Sys.getenv(
+  "HELP_URL",
+  "https://docs.google.com/document/d/1VB1B6OtJmUqrp9LV7py-gPYMQm0WqmPKwHOjb4I01S0/edit?pli=1&tab=t.h5arv6ibis4c#heading=h.h1961yf13ari"
+)
+
+# What each plot is, shown by the (?) under it
+PLOT_HELP <- c(
+  UMAP = "UMAP: a 2D map of the cells, where cells with similar expression sit close together. Cells are colored by group; with genes picked, a panel per gene colors the cells by expression (darker is higher) next to the same map colored by group.",
+  PCA = "PCA: the cells on the first two principal components, the two directions in which their expression varies most. Cells are colored by group; with genes picked, a panel per gene colors the cells by expression (darker is higher) next to the same map colored by group.",
+  ViolinPlot = "Violin plot: the distribution of a gene's expression in each cluster. A wider violin means more cells at that expression level.",
+  DotPlot = "Dot plot: a dot per gene and cluster. Its size is the percent of cells in the cluster expressing the gene, its color the scaled average expression.",
+  Heatmap = "Heatmap: a row per gene and a column per cell, grouped by the column picked in Group by. Colors show the scaled expression of the gene in the cell.",
+  TissuePlot = "Tissue plot: the tissue map with each outline filled with the average expression of the gene in the matching cell type, darker is higher; outlines with no matching cell type are grey.",
+  TissueCells = "Tissue map with cell types: each outline of the tissue map filled with its cell type; outlines with no matching cell type are grey."
+)
+
 STYLE <- paste0(
   "
 html, body { overflow-y: hidden; }
+.chart-help { position: relative; display: inline-block; }
+.chart-help-icon { border: 0; background: none; padding: 0 2px; color: #337ab7; font-size: 16px; line-height: 1; cursor: help; }
+.chart-help-tip { display: none; position: absolute; left: 0; bottom: 130%; z-index: 20; width: 300px; max-width: 80vw; padding: 8px 10px; border-radius: 4px; background: #222; color: #fff; font-size: 12px; line-height: 1.4; }
+.chart-help:hover .chart-help-tip, .chart-help-icon:focus + .chart-help-tip { display: block; }
 #generate { background-color: ",
   ACCENT,
   "; border-color: ",
@@ -683,20 +707,52 @@ server <- function(input, output, session) {
     300
   )
 
-  # Save as buttons under a chart, only for viewers with DOWNLOAD access or above
+  # The row under a chart: a (?) that says what the plot is (on hover and keyboard focus), a link to its documentation and, only for
+  # viewers with DOWNLOAD access or above, the Save as buttons
   download_buttons <- function(id, title) {
-    if (!can_download) {
-      return(NULL)
-    }
+    kind <- sub("^plot_", "", sub("_[0-9]+$", "", id))
+    help_text <- unname(PLOT_HELP[kind])
+    tip_id <- paste0("help-", id)
     div(
-      class = "chart-downloads",
-      role = "group",
-      `aria-label` = paste("Save the", title, "as an image"),
-      style = "display: flex; gap: 6px; align-items: center; margin-top: 4px;",
-      span("Save as", style = "font-size: 12px;"),
-      lapply(names(DOWNLOAD_FORMATS), function(ext) {
-        downloadButton(paste0("download_", id, "_", ext), DOWNLOAD_FORMATS[[ext]], class = "btn-sm btn-default", icon = decorative_icon("download"))
-      })
+      style = "display: flex; gap: 10px; align-items: center; margin-top: 4px; flex-wrap: wrap;",
+      tags$a(
+        href = paste0(HELP_URL, "#", tolower(kind)),
+        target = "_blank",
+        rel = "noopener noreferrer",
+        style = "font-size: 12px;",
+        `aria-label` = paste("Help for the", title, "(opens in a new tab)"),
+        "Help"
+      ),
+      if (!is.na(help_text)) {
+        span(
+          class = "chart-help",
+          tags$button(
+            type = "button",
+            class = "chart-help-icon",
+            `aria-label` = paste("What the", title, "shows"),
+            `aria-describedby` = tip_id,
+            decorative_icon("circle-question")
+          ),
+          span(id = tip_id, class = "chart-help-tip", role = "tooltip", help_text)
+        )
+      },
+      if (can_download) {
+        div(
+          class = "chart-downloads",
+          role = "group",
+          `aria-label` = paste("Save the", title, "as an image"),
+          style = "display: flex; gap: 6px; align-items: center;",
+          span("Save as", style = "font-size: 12px;"),
+          lapply(names(DOWNLOAD_FORMATS), function(ext) {
+            downloadButton(
+              paste0("download_", id, "_", ext),
+              DOWNLOAD_FORMATS[[ext]],
+              class = "btn-sm btn-default",
+              icon = decorative_icon("download")
+            )
+          })
+        )
+      }
     )
   }
 
@@ -722,6 +778,8 @@ server <- function(input, output, session) {
     # Every chart is a box of the chart width (never wider than the page), flowing left to right and wrapping, so small charts sit
     # side by side. The width is not held back by Update plots; it is debounced so typing it does not redraw on every digit.
     size <- chart_size()
+    # The UMAP and PCA with genes hold the reference and a panel per gene, so they get a fixed width of GENE_CHART_WIDTH
+    gene_size <- GENE_CHART_WIDTH
     ids <- unlist(lapply(shown(), function(p) {
       if (p %in% c("UMAP", "PCA")) {
         paste0("plot_", p, "_", seq_len(n_group_plots()))
@@ -750,7 +808,10 @@ server <- function(input, output, session) {
           )
         } else {
           div(
-            style = sprintf("width: %dpx; max-width: 100%%;", size),
+            style = sprintf(
+              "width: %dpx; max-width: 100%%;",
+              if (length(selection()$genes) > 0 && grepl("^plot_(UMAP|PCA)_", id)) gene_size else size
+            ),
             tags$h3(class = "sr-only", chart_title(id)),
             plotOutput(id, width = "100%", height = "auto"),
             download_buttons(id, chart_title(id))
@@ -896,11 +957,14 @@ server <- function(input, output, session) {
       UMAP = ,
       PCA = if (length(genes) > 0) {
         sprintf(
-          "%s scatter plot of %s, one panel per gene (%s). Cells are colored by expression, darker is higher; cells that do not express the gene are grey.%s",
+          "%s scatter plot of %s, first a panel with the cells colored by %s (%s), then one panel per gene (%s). In the gene panels cells are colored by expression, darker is higher; cells that do not express the gene are grey.%s%s",
           kind,
           cells,
+          d$group_cols[[1]],
+          list_text(level_order(d$group_cols[[1]], d[["cells"]][["grp1"]])),
           list_text(genes),
-          split_text
+          split_text,
+          if (isTRUE(d$label)) " Each group is labeled in the first panel." else ""
         )
       } else {
         sprintf(
@@ -962,8 +1026,36 @@ server <- function(input, output, session) {
   # on a plasma gradient (dark = high) with the highest values drawn last and cells that do not express the gene grey underneath. Above 100k cells Seurat rasterizes the points; so do we.
   # With genes there is a panel per gene (and per split value, genes down and splits across, like FeaturePlot's split.by) and group.by
   # does not apply, as in FeaturePlot; without genes the cells are colored by the group and split.by makes a panel per value.
-  scatter_plot <- function(x, y, i = 1) {
-    d <- plot_data()
+  # One scatter chart of the plot data d: with genes a panel per gene, without them the cells colored by group i. title adds the group name
+  # The groups the cells are colored by in group by chart i (one per group and split value when split), with each cell's group
+  group_levels <- function(d, i) {
+    grp <- d$cells[[paste0("grp", i)]]
+    lv <- level_order(d$group_cols[[i]], grp)
+    if (!is.null(d$splits)) {
+      # Each group in each panel is its own color and label (B_CTRL, B_STIM). Ordered by panel first, then group, so all of one panel's
+      # groups take the first stretch of the palette and the next panel's the following one
+      lv <- as.vector(outer(lv, d$splits, paste, sep = "_"))
+      grp <- paste(grp, d$cells$spl, sep = "_")
+      lv <- lv[lv %in% grp]
+    }
+    list(grp = grp, lv = lv)
+  }
+
+  # Where the legend of a chart colored by group goes: on the right while its keys fit in one column next to the chart, else below the
+  # chart in as many columns as fit across it (a long list of groups would otherwise wrap into columns that squeeze the plot away).
+  # height is what the chart needs for the legend below it
+  legend_info <- function(d, i, id) {
+    lv <- group_levels(d, i)$lv
+    key_height <- 22
+    if (length(lv) * key_height <= scatter_base_height(id) - 80) {
+      return(list(bottom = FALSE, height = 0))
+    }
+    key_width <- 30 + 7.5 * max(nchar(lv))
+    ncol <- max(1L, as.integer(floor((plot_width(id) - 20) / key_width)))
+    list(bottom = TRUE, ncol = ncol, height = as.integer(ceiling(length(lv) / ncol) * key_height + 30))
+  }
+
+  scatter_panel <- function(x, y, i = 1, d = plot_data(), title = FALSE, limits = NULL, legend = NULL) {
     shiny::validate(shiny::need(all(c(x, y) %in% names(d$cells)), paste("This dataset has no", x, "/", y, "coordinates.")))
     split <- !is.null(d$splits)
     if (length(d$genes) > 0) {
@@ -986,15 +1078,9 @@ server <- function(input, output, session) {
       }
       df <- df[order(!is.na(df$color), df$color), ]
     } else {
-      grp <- d$cells[[paste0("grp", i)]]
-      lv <- level_order(d$group_cols[[i]], grp)
-      if (split) {
-        # Each group in each panel is its own color and label (B_CTRL, B_STIM). Ordered by panel first, then group, so all of one panel's
-        # groups take the first stretch of the palette and the next panel's the following one
-        lv <- as.vector(outer(lv, d$splits, paste, sep = "_"))
-        grp <- paste(grp, d$cells$spl, sep = "_")
-        lv <- lv[lv %in% grp]
-      }
+      gl <- group_levels(d, i)
+      grp <- gl$grp
+      lv <- gl$lv
       df <- data.frame(x = d$cells[[x]], y = d$cells[[y]], color = factor(grp, levels = lv))
       if (split) df$spl <- factor(d$cells$spl, levels = d$scatter_splits)
     }
@@ -1012,7 +1098,7 @@ server <- function(input, output, session) {
     p <- p + labs(x = x, y = y, color = NULL) + theme_classic(base_size = 14)
     if (length(d$genes) > 0) {
       p <- p +
-        scale_color_viridis_c(option = "plasma", direction = -1, begin = 0.1, end = 0.9, na.value = "lightgrey") +
+        scale_color_viridis_c(option = "plasma", direction = -1, begin = 0.1, end = 0.9, na.value = "lightgrey", limits = limits) +
         labs(color = "Expression")
       if (split) p + facet_grid(gene ~ spl) else p + facet_wrap(~gene, ncol = ceiling(sqrt(length(d$genes))))
     } else {
@@ -1021,33 +1107,74 @@ server <- function(input, output, session) {
         centers <- aggregate(df[c("x", "y")], df[c("color", if (split) "spl")], median)
         p <- p + geom_text(data = centers, aes(label = color), color = "black", size = 5, show.legend = FALSE)
       }
-      if (length(d$group_cols) > 1) {
+      if (title || length(d$group_cols) > 1) {
         p <- p + ggtitle(d$group_cols[[i]])
       }
       p <- p +
         scale_color_manual(values = colorblind_palette(nlevels(df$color)), drop = FALSE) +
-        guides(color = guide_legend(override.aes = list(size = 3)))
+        guides(color = guide_legend(override.aes = list(size = 3), ncol = if (isTRUE(legend$bottom)) legend$ncol))
+      if (isTRUE(legend$bottom)) {
+        p <- p + theme(legend.position = "bottom")
+      }
       if (split) p + facet_wrap(~spl, ncol = min(nlevels(df$spl), 4)) else p
     }
+  }
+
+  # With genes picked the chart also holds the reference, the cells colored by the first group by column as without genes (Seurat's
+  # DimPlot next to its FeaturePlot): one more panel before the gene panels, or a row above them when split (patchwork joins them)
+  scatter_plot <- function(x, y, i = 1, id) {
+    d <- plot_data()
+    if (length(d$genes) == 0) {
+      return(scatter_panel(x, y, i, d, legend = legend_info(d, i, id)))
+    }
+    legend <- legend_info(d, 1, id)
+    ref_d <- d
+    ref_d$genes <- character(0)
+    ref <- scatter_panel(x, y, 1, ref_d, title = TRUE, legend = legend)
+    if (!is.null(d$splits)) {
+      # Heights in pixels: the reference row with its legend, then a row per gene
+      panel <- grid_height(id, 1, length(d$splits))
+      return(wrap_plots(list(ref, scatter_panel(x, y, 1, d)), ncol = 1, heights = c(panel + legend$height, panel * length(d$genes))))
+    }
+    # One scale for all the genes, as when they are facets of one plot
+    limits <- range(d$expr, na.rm = TRUE)
+    gene_panels <- lapply(seq_along(d$genes), function(k) {
+      dk <- d
+      dk$genes <- d$genes[[k]]
+      dk$expr <- d$expr[, k, drop = FALSE]
+      scatter_panel(x, y, 1, dk, limits = limits)
+    })
+    # guides = "collect" merges the identical color bars into one legend (the reference keeps its own)
+    p <- wrap_plots(c(list(ref), gene_panels), ncol = ceiling(sqrt(length(gene_panels) + 1)), guides = "collect")
+    if (legend$bottom) p & theme(legend.position = "bottom") else p
   }
 
   n_genes <- function() max(1, length(selection()$genes))
   n_clusters <- function() if (length(selection()$cell_types)) length(selection()$cell_types) else length(all_clusters())
 
   # Rows and columns of panels in the UMAP / PCA plot, mirroring the facets in scatter_plot (an upper bound when cells are filtered out)
-  scatter_height <- function(id) {
+  scatter_base_height <- function(id) {
     sel <- selection()
     splits <- if (isTRUE(sel$split_by %in% names(group_counts()))) group_counts()[[sel$split_by]] else 0
     genes <- length(sel$genes) > 0
+    # With genes the reference (colored by group) is one more panel: a row above the gene rows when split, else the first of the grid
     if (splits > 0 && genes) {
-      grid_height(id, n_genes(), splits)
+      grid_height(id, n_genes() + 1, splits)
     } else if (splits > 0) {
       cols <- min(splits, 4)
       grid_height(id, ceiling(splits / cols), cols)
+    } else if (!genes) {
+      grid_height(id, 1, 1)
     } else {
-      cols <- ceiling(sqrt(n_genes()))
-      grid_height(id, ceiling(n_genes() / cols), cols)
+      cols <- ceiling(sqrt(n_genes() + 1))
+      grid_height(id, ceiling((n_genes() + 1) / cols), cols)
     }
+  }
+  # Plus the room for a legend below the chart when the groups are many
+  scatter_height <- function(id) {
+    i <- suppressWarnings(as.integer(sub("^.*_", "", id)))
+    legend <- tryCatch(legend_info(plot_data(), if (length(selection()$genes) > 0) 1 else i, id), error = function(e) list(height = 0))
+    as.integer(scatter_base_height(id) + legend$height)
   }
 
   # One output per group by chart, plot_UMAP_1 ... plot_UMAP_<MAX_GROUP_PLOTS>; the page only holds as many as are picked
@@ -1060,13 +1187,12 @@ server <- function(input, output, session) {
           id <- paste0("plot_", spec[[1]], "_", i)
           output[[id]] <- renderPlot(height = function() scatter_height(id), alt = chart_alt(spec[[1]], i), {
             req(i <= n_group_plots())
-            remember(id, scatter_plot(spec[[2]], spec[[3]], i))
+            remember(id, scatter_plot(spec[[2]], spec[[3]], i, id))
           })
         })
       }
     })
   }
-
   # Like Seurat's VlnPlot: one violin per cluster, a panel per gene
   output$plot_ViolinPlot <- renderPlot(height = function() as.integer(max(350, 230 * n_genes() + 30)), alt = chart_alt("ViolinPlot"), {
     d <- plot_data()
@@ -1123,7 +1249,8 @@ server <- function(input, output, session) {
         legend.position = if (split) "right" else "none",
         strip.background = element_blank(),
         strip.placement = "outside",
-        strip.text.y.left = element_text(angle = 0)
+        strip.text.y.left = element_text(angle = 0),
+        axis.text.x = element_text(angle = 45, hjust = 1)
       )
     remember("plot_ViolinPlot", p)
   })
