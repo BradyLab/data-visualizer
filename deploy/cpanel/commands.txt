@@ -1,0 +1,208 @@
+Useful commands (production server: cPanel/WHM VPS, Docker stack beside it)
+===========================================================================
+
+Conventions used below
+  - Run as root on the server (the update timer, dump cron and /opt/data-visualizer all belong to root).
+  - APP = /opt/data-visualizer (the git checkout). Run every "docker compose" command from there.
+  - Shorthand used below: DC = docker compose -f docker-compose.prod.yml
+    on the server, this has been aliased as dc
+  - Replace <domain> with the site's domain and <user> with the cPanel account (bradyvision).
+  - Dump file names are db-<Mon|Tue|...>.sql.gz in /home/<user>/dv-data (seven rotating files).
+
+
+1. Status, logs, restarts
+-------------------------
+cd /opt/data-visualizer
+
+DC ps
+    Which containers are running and whether they are healthy.
+
+DC logs --tail=100 backend
+DC logs -f web
+    Last 100 lines of one service / follow a service live (Ctrl+C to stop). Services: web, backend, postgres, shiny, preprocess.
+
+DC restart backend
+    Restart one service (picks up nothing new; use "up -d" after changing .env or the compose file).
+
+DC up -d
+    Create or recreate anything that changed, start anything stopped. Safe to repeat.
+
+DC down
+    Stop and remove the containers. Data is kept (it lives in DATA_DIR and the postgres volume). Never add -v.
+
+docker stats --no-stream
+    Memory and CPU use per container right now. Useful to check the preprocess memory cap.
+
+curl -s -H "Host: <domain>" http://127.0.0.1:8080/health
+    Health check straight at Caddy (bypasses Apache). Caddy only answers for its configured Host, so the -H is required.
+
+curl -sS -o /dev/null -w '%{http_code}\n' --resolve <domain>:443:129.121.102.110 https://<domain>/
+    Test the full path (Apache -> Caddy) from the server itself. Use the server's real IP, not 127.0.0.1: cPanel vhosts are
+    per-IP and 127.0.0.1 is the server-hostname vhost, which gives a misleading answer.
+
+
+2. Automatic updates (systemd timer)
+------------------------------------
+systemctl list-timers data-visualizer-update.timer
+    When the nightly update last ran and when it runs next.
+
+systemctl start data-visualizer-update.service
+    Run an update right now, the same thing the timer does (pull images, recreate changed services, health check, roll back on failure).
+    Returns when finished; watch it in another window with the journal command below.
+
+journalctl -u data-visualizer-update.service -n 100 --no-pager
+    Output of the most recent update runs. A good run ends with the services healthy; a failed one shows the roll back.
+
+cd /opt/data-visualizer && ./deploy/update.sh
+    The script the service runs, invoked by hand (use when you want to see it run in the terminal).
+
+systemctl disable --now data-visualizer-update.timer
+systemctl enable --now data-visualizer-update.timer
+    Pause / resume nightly updates (for example while debugging something you do not want replaced).
+
+cd /opt/data-visualizer && git fetch && git checkout main && git pull
+    Move the server's checkout to main and bring it up to date (compose files, deploy scripts and the Caddyfile come from the checkout;
+    the app images come from GHCR). Run "DC up -d" afterwards if compose files changed.
+
+
+3. Database access (psql)
+-------------------------
+DC exec postgres psql -U postgres data_visualizer
+    Interactive SQL shell. Inside it:
+      \dt              list tables
+      \d "Users"       columns of a table (Sequelize table names are capitalized, so quote them in SQL)
+      \x               toggle expanded output (one column per line, easier for wide rows)
+      \q               quit
+
+DC exec -T postgres psql -U postgres data_visualizer -c 'SELECT id, email, role, status FROM "Users";'
+    One statement without opening a shell. -T is required when piping or running from cron (no terminal).
+
+Safe editing pattern, inside psql:
+      BEGIN;
+      UPDATE "Users" SET role = 'ADMIN' WHERE email = 'someone@example.org';
+      SELECT id, email, role FROM "Users" WHERE email = 'someone@example.org';
+      COMMIT;          -- or ROLLBACK; if the SELECT is not what you expected
+    Take a dump first (section 4). Do not edit password hashes or dataset rows by hand.
+
+DC exec -T postgres psql -U postgres -c '\l'
+    List databases (also shows scratch databases left over from restore tests).
+
+
+4. Backups and restores
+-----------------------
+cat /etc/cron.d/dv-db-dump
+    The nightly dump job (01:30 UTC). cPanel's own backup starts at 02:00 UTC and picks up the dump.
+
+systemctl is-active crond
+    Should print "active"; cron.d jobs do not run if it is not.
+
+ls -lh /home/<user>/dv-data/db-*.sql.gz
+    Dump files with size and mode. They should be mode 600 and more than a few KB once there is real data.
+
+gunzip -t /home/<user>/dv-data/db-$(date +%a).sql.gz && echo OK
+    Check today's dump file is a valid gzip (does not prove the SQL restores; see restore test).
+
+Dump by hand (same as the cron line, without the schedule), from /opt/data-visualizer:
+    umask 077; docker compose -f docker-compose.prod.yml exec -T postgres pg_dump -U postgres data_visualizer | gzip > /home/<user>/dv-data/db-manual-$(date +%F).sql.gz
+    Use a different name (db-manual-...) so it does not overwrite the rotating files.
+
+Restore test (into a scratch database, never over the live one):
+    DC exec -T postgres psql -U postgres -c 'CREATE DATABASE restore_test;'
+    gunzip -c /home/<user>/dv-data/db-$(date +%a).sql.gz | DC exec -T postgres psql -U postgres restore_test
+    DC exec -T postgres psql -U postgres restore_test -c '\dt'
+    DC exec -T postgres psql -U postgres -c 'DROP DATABASE restore_test;'
+    Create, load the dump, look at the tables, delete. Do this once and after any big change.
+
+Real restore (replaces the live database with a dump; stop the app first):
+    DC stop backend shiny
+    DC exec -T postgres dropdb -U postgres --force data_visualizer
+    DC exec -T postgres createdb -U postgres data_visualizer
+    gunzip -c /home/<user>/dv-data/db-Mon.sql.gz | DC exec -T postgres psql -U postgres -d data_visualizer
+    DC up -d
+    Pick the weekday file you want. If the database is already gone, skip the dropdb line.
+
+cat /home/<user>/cpbackup-exclude.conf
+    Paths cPanel skips in backups (should contain dv-data/parquet; parquet files are rebuildable from the .rds files).
+
+ls -lt /backup/*/accounts/ 2>/dev/null | head
+ls /usr/local/cpanel/logs/cpbackup/
+    Where cPanel's finished backups and logs are; check the newest log after the first backup that includes dv-data.
+
+chown -R 1000:1000 /home/<user>/dv-data
+    Fix ownership of the data folder. The containers run as uid/gid 1000; a cPanel restore (or a root-run copy) leaves files owned
+    by someone else, and the backend then fails with EACCES (for example on /data/uploads/tmp). Restart the backend afterwards.
+
+du -sh /home/<user>/dv-data/* | sort -h
+    What is using space in the data folder (uploads, parquet, dumps).
+
+
+5. Users
+--------
+First admin (once, on a new install; safe to repeat, does nothing if the user exists):
+    DC exec -e ADMIN_EMAIL=you@example.org -e ADMIN_NAME="Your Name" backend npm run admin:create
+    Creates an ADMIN in the INVITED state and prints a temporary password once. Copy it from the terminal.
+
+DC exec -T postgres psql -U postgres data_visualizer -c 'SELECT email, role, status FROM "Users" ORDER BY id;'
+    Who has accounts and in what state.
+
+
+6. Apache / cPanel (the HTTPS front door)
+-----------------------------------------
+cat /etc/userdomains
+    Domain -> cPanel account map. The authoritative answer to "which account owns this domain".
+
+httpd -S 2>&1 | grep -i <domain>
+    Which vhost and IP Apache serves the domain from. Shows the file and line of the vhost.
+
+ls /etc/apache2/conf.d/userdata/ssl/2_4/<user>/<domain>/
+cat /etc/apache2/conf.d/userdata/ssl/2_4/<user>/<domain>/dv.conf
+    The proxy include for the domain (copy of deploy/cpanel/apache-proxy.conf). HTTPS folder only.
+
+/scripts/ensure_vhost_includes --user=<user> && systemctl restart httpd
+    After adding or editing an include: rebuild cPanel's vhost config and restart Apache. Test with "httpd -t" first if unsure.
+
+httpd -t
+    Syntax check of the Apache configuration without restarting.
+
+tail -n 50 /etc/apache2/logs/error_log
+tail -n 50 /etc/apache2/logs/domlogs/<domain>-ssl_log
+    Apache's error log and the per-domain HTTPS access log. First stop for 502/503/blank-page problems.
+
+/usr/local/cpanel/bin/autossl_check --user=<user>
+    Force AutoSSL to check/renew certificates for the account (also available in WHM > Manage AutoSSL).
+
+echo | openssl s_client -connect <domain>:443 -servername <domain> 2>/dev/null | openssl x509 -noout -issuer -dates -subject
+    Which certificate the site actually serves, who issued it, and when it expires.
+
+
+7. Server health
+----------------
+free -h
+    Memory and swap. The preprocess container is capped, but check here if things get killed (exit code 137 = out of memory).
+
+df -h /home /var/lib/docker
+    Free disk space where the data folder and Docker images live.
+
+docker system df
+docker image prune -f
+    Space used by images/containers/volumes; remove dangling (unused, untagged) images. The update script already prunes after updates.
+
+ss -tlnp | grep -E ':(80|443|8080|8443) '
+    What is listening on the web ports. Apache should hold 80/443; Caddy 127.0.0.1:8080 only.
+
+timedatectl
+    Server time zone (UTC here). Cron times and cPanel log timestamps are in this zone.
+
+journalctl -u docker -n 50 --no-pager
+    Docker daemon log, for when containers will not start at all.
+
+
+8. Quick troubleshooting guide
+------------------------------
+  Browser shows "Index of /" or the default cPanel page    -> the browser is reaching the wrong vhost; check DNS points at the VPS IP and run "httpd -S".
+  502/503 from Apache                                      -> the stack is down; "DC ps", then "DC up -d" and check logs.
+  Blank page, MIME type errors in the browser console      -> HTML is being returned for asset URLs; check the include is only in the ssl/ folder and
+                                                              that you are using the real domain, not a cPanel *.cpanel.site technical domain.
+  Backend restarts with EACCES                             -> chown -R 1000:1000 on the data folder (section 4).
+  Caddy returns an empty reply to curl                     -> missing "-H 'Host: <domain>'".
+  Site fine but updates stopped                            -> "systemctl list-timers data-visualizer-update.timer", then the journal command in section 2.
