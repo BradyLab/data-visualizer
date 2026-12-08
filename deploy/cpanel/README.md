@@ -3,7 +3,8 @@
 cPanel's Apache owns ports 80 and 443 and does the HTTPS (AutoSSL). The Docker stack runs beside it: Caddy listens on 127.0.0.1:8080 in plain
 HTTP, and Apache proxies the domain to it. Visitors -> Apache (TLS) -> Caddy (frontend files, routing) -> backend / Shiny / Postgres.
 Everything is switched on by variables in `.env` (see the end of `.env.prod.example`); the compose file is the same as on any other server.
-Run the commands as root.
+Run the commands as root. Wherever a command shows `<user>` or `<domain>`, type your real cPanel user name or domain there, without the angle
+brackets (the shell reads `<` as "read from a file" and fails with errors such as "/home/: Is a directory").
 
 ## 1. Domain in cPanel
 1. Create the host name (e.g. `data.example.org`) as a subdomain or addon domain of a cPanel account; its DNS A record must point at this server.
@@ -73,11 +74,20 @@ must show each visitor's own address, not 172.x. If it shows 172.x for everybody
 cPanel backs up each account's home folder, but not Docker volumes. So `DATA_DIR` (inside the home folder) is covered, and Postgres, which lives in
 a Docker volume, is not. The fix is a nightly dump of the database into the home folder.
 
-1. Create `/etc/cron.d/dv-db-dump` with this single line (replace `<user>`). It keeps one dump per weekday, so the last seven nights are kept:
+1. Create the cron file `/etc/cron.d/dv-db-dump` (replace `<user>`; copy the whole block, including both `EOF` lines). The line inside is a cron
+   schedule, not a command: pasted into the shell on its own it fails with "30: command not found". It keeps one dump per weekday, so the last
+   seven nights are kept. The quoted `'EOF'` stops the shell expanding `$(date ...)`, and `\%` is needed because `%` is special in cron files:
 
-       30 1 * * * root umask 077; cd /opt/data-visualizer && docker compose -f docker-compose.prod.yml exec -T postgres pg_dump -U postgres data_visualizer | gzip > /home/<user>/dv-data/db-$(date +\%a).sql.gz
+       cat > /etc/cron.d/dv-db-dump <<'EOF'
+       30 1 * * * root umask 077; cd /opt/data-visualizer && docker compose -f docker-compose.prod.yml exec -T postgres pg_dump -U postgres data_visualizer | gzip > /home/<user>/dv-data/db-$(date +\%a).sql.gz && chmod 600 /home/<user>/dv-data/db-$(date +\%a).sql.gz
+       EOF
+       chmod 644 /etc/cron.d/dv-db-dump
+       systemctl is-active crond
 
-   `umask 077` makes the dump readable by root only. It contains password hashes, and root is who runs the cPanel backup.
+   Try it once now without waiting for 01:30: run the same command without the `30 1 * * * root` part, then `gunzip -t` the file it wrote.
+
+   `umask 077` and the `chmod 600` make the dump readable by root only. It contains password hashes, and root is who runs the cPanel backup.
+   The `chmod` matters because `>` keeps the permissions of a file it overwrites, and the same seven file names are reused every week.
 
 2. Skip the Parquet files, which can be rebuilt from the `.rds` files and would only make the backups bigger:
 
@@ -94,5 +104,18 @@ a Docker volume, is not. The fix is a nightly dump of the database into the home
        docker compose -f docker-compose.prod.yml exec -T postgres createdb -U postgres scratch
        gunzip -c /home/<user>/dv-data/db-$(date +%a).sql.gz | docker compose -f docker-compose.prod.yml exec -T postgres psql -U postgres -d scratch
        docker compose -f docker-compose.prod.yml exec -T postgres dropdb -U postgres scratch
+
+5. Restoring for real (the database is lost or damaged). The dump holds only the data, so the database is emptied and recreated first. This
+   replaces everything in it with the state of the dump. Pick the file to restore (`ls -lh /home/<user>/dv-data/db-*.sql.gz`; one per weekday):
+
+       cd /opt/data-visualizer
+       docker compose -f docker-compose.prod.yml stop backend shiny
+       docker compose -f docker-compose.prod.yml exec -T postgres dropdb -U postgres --force data_visualizer
+       docker compose -f docker-compose.prod.yml exec -T postgres createdb -U postgres data_visualizer
+       gunzip -c /home/<user>/dv-data/db-Mon.sql.gz | docker compose -f docker-compose.prod.yml exec -T postgres psql -U postgres -d data_visualizer
+       docker compose -f docker-compose.prod.yml up -d
+
+   `stop` keeps the app from writing while the database is replaced, and `up -d` starts it again. If the database is gone altogether, skip `dropdb`.
+   Dumps hold only the database: uploaded `.rds` files come back from the cPanel backup of `dv-data`, and the Parquet files are rebuilt from them.
 
 After a cPanel restore the files belong to the account's user again, so run `chown -R 1000:1000 /home/<user>/dv-data` and restart the stack.
