@@ -12,6 +12,7 @@ library(jsonlite)
 library(openssl)
 library(ggplot2)
 library(scattermore)
+library(patchwork)
 library(ggPlantmap)
 
 PARQUET_DIR <- Sys.getenv("PARQUET_DIR", "/data/parquet")
@@ -238,6 +239,8 @@ ensure_contrast <- function(colors, min = 3) {
 }
 
 # Columns of cells.parquet that are not metadata to color by
+# Width in pixels of a UMAP or PCA chart while genes are picked
+GENE_CHART_WIDTH <- 1200L
 COORD_RE <- "^(umap|pca)_[0-9]+$"
 
 # Tells the page that embeds us how tall our content is, so its iframe can grow to fit it (the parent checks the message came from this
@@ -722,6 +725,8 @@ server <- function(input, output, session) {
     # Every chart is a box of the chart width (never wider than the page), flowing left to right and wrapping, so small charts sit
     # side by side. The width is not held back by Update plots; it is debounced so typing it does not redraw on every digit.
     size <- chart_size()
+    # The UMAP and PCA with genes hold the reference and a panel per gene, so they get a fixed width of GENE_CHART_WIDTH
+    gene_size <- GENE_CHART_WIDTH
     ids <- unlist(lapply(shown(), function(p) {
       if (p %in% c("UMAP", "PCA")) {
         paste0("plot_", p, "_", seq_len(n_group_plots()))
@@ -750,7 +755,10 @@ server <- function(input, output, session) {
           )
         } else {
           div(
-            style = sprintf("width: %dpx; max-width: 100%%;", size),
+            style = sprintf(
+              "width: %dpx; max-width: 100%%;",
+              if (length(selection()$genes) > 0 && grepl("^plot_(UMAP|PCA)_", id)) gene_size else size
+            ),
             tags$h3(class = "sr-only", chart_title(id)),
             plotOutput(id, width = "100%", height = "auto"),
             download_buttons(id, chart_title(id))
@@ -896,11 +904,14 @@ server <- function(input, output, session) {
       UMAP = ,
       PCA = if (length(genes) > 0) {
         sprintf(
-          "%s scatter plot of %s, one panel per gene (%s). Cells are colored by expression, darker is higher; cells that do not express the gene are grey.%s",
+          "%s scatter plot of %s, first a panel with the cells colored by %s (%s), then one panel per gene (%s). In the gene panels cells are colored by expression, darker is higher; cells that do not express the gene are grey.%s%s",
           kind,
           cells,
+          d$group_cols[[1]],
+          list_text(level_order(d$group_cols[[1]], d[["cells"]][["grp1"]])),
           list_text(genes),
-          split_text
+          split_text,
+          if (isTRUE(d$label)) " Each group is labeled in the first panel." else ""
         )
       } else {
         sprintf(
@@ -962,8 +973,8 @@ server <- function(input, output, session) {
   # on a plasma gradient (dark = high) with the highest values drawn last and cells that do not express the gene grey underneath. Above 100k cells Seurat rasterizes the points; so do we.
   # With genes there is a panel per gene (and per split value, genes down and splits across, like FeaturePlot's split.by) and group.by
   # does not apply, as in FeaturePlot; without genes the cells are colored by the group and split.by makes a panel per value.
-  scatter_plot <- function(x, y, i = 1) {
-    d <- plot_data()
+  # One scatter chart of the plot data d: with genes a panel per gene, without them the cells colored by group i. title adds the group name
+  scatter_panel <- function(x, y, i = 1, d = plot_data(), title = FALSE, limits = NULL) {
     shiny::validate(shiny::need(all(c(x, y) %in% names(d$cells)), paste("This dataset has no", x, "/", y, "coordinates.")))
     split <- !is.null(d$splits)
     if (length(d$genes) > 0) {
@@ -1012,7 +1023,7 @@ server <- function(input, output, session) {
     p <- p + labs(x = x, y = y, color = NULL) + theme_classic(base_size = 14)
     if (length(d$genes) > 0) {
       p <- p +
-        scale_color_viridis_c(option = "plasma", direction = -1, begin = 0.1, end = 0.9, na.value = "lightgrey") +
+        scale_color_viridis_c(option = "plasma", direction = -1, begin = 0.1, end = 0.9, na.value = "lightgrey", limits = limits) +
         labs(color = "Expression")
       if (split) p + facet_grid(gene ~ spl) else p + facet_wrap(~gene, ncol = ceiling(sqrt(length(d$genes))))
     } else {
@@ -1021,7 +1032,7 @@ server <- function(input, output, session) {
         centers <- aggregate(df[c("x", "y")], df[c("color", if (split) "spl")], median)
         p <- p + geom_text(data = centers, aes(label = color), color = "black", size = 5, show.legend = FALSE)
       }
-      if (length(d$group_cols) > 1) {
+      if (title || length(d$group_cols) > 1) {
         p <- p + ggtitle(d$group_cols[[i]])
       }
       p <- p +
@@ -1029,6 +1040,31 @@ server <- function(input, output, session) {
         guides(color = guide_legend(override.aes = list(size = 3)))
       if (split) p + facet_wrap(~spl, ncol = min(nlevels(df$spl), 4)) else p
     }
+  }
+
+  # With genes picked the chart also holds the reference, the cells colored by the first group by column as without genes (Seurat's
+  # DimPlot next to its FeaturePlot): one more panel before the gene panels, or a row above them when split (patchwork joins them)
+  scatter_plot <- function(x, y, i = 1) {
+    d <- plot_data()
+    if (length(d$genes) == 0) {
+      return(scatter_panel(x, y, i, d))
+    }
+    ref_d <- d
+    ref_d$genes <- character(0)
+    ref <- scatter_panel(x, y, 1, ref_d, title = TRUE)
+    if (!is.null(d$splits)) {
+      return(wrap_plots(list(ref, scatter_panel(x, y, 1, d)), ncol = 1, heights = c(1, length(d$genes))))
+    }
+    # One scale for all the genes, as when they are facets of one plot
+    limits <- range(d$expr, na.rm = TRUE)
+    gene_panels <- lapply(seq_along(d$genes), function(k) {
+      dk <- d
+      dk$genes <- d$genes[[k]]
+      dk$expr <- d$expr[, k, drop = FALSE]
+      scatter_panel(x, y, 1, dk, limits = limits)
+    })
+    # guides = "collect" merges the identical color bars into one legend (the reference keeps its own)
+    wrap_plots(c(list(ref), gene_panels), ncol = ceiling(sqrt(length(gene_panels) + 1)), guides = "collect")
   }
 
   n_genes <- function() max(1, length(selection()$genes))
@@ -1039,14 +1075,17 @@ server <- function(input, output, session) {
     sel <- selection()
     splits <- if (isTRUE(sel$split_by %in% names(group_counts()))) group_counts()[[sel$split_by]] else 0
     genes <- length(sel$genes) > 0
+    # With genes the reference (colored by group) is one more panel: a row above the gene rows when split, else the first of the grid
     if (splits > 0 && genes) {
-      grid_height(id, n_genes(), splits)
+      grid_height(id, n_genes() + 1, splits)
     } else if (splits > 0) {
       cols <- min(splits, 4)
       grid_height(id, ceiling(splits / cols), cols)
+    } else if (!genes) {
+      grid_height(id, 1, 1)
     } else {
-      cols <- ceiling(sqrt(n_genes()))
-      grid_height(id, ceiling(n_genes() / cols), cols)
+      cols <- ceiling(sqrt(n_genes() + 1))
+      grid_height(id, ceiling((n_genes() + 1) / cols), cols)
     }
   }
 
@@ -1066,7 +1105,6 @@ server <- function(input, output, session) {
       }
     })
   }
-
   # Like Seurat's VlnPlot: one violin per cluster, a panel per gene
   output$plot_ViolinPlot <- renderPlot(height = function() as.integer(max(350, 230 * n_genes() + 30)), alt = chart_alt("ViolinPlot"), {
     d <- plot_data()
