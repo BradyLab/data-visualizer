@@ -7,9 +7,14 @@ import { useSocketStore } from "@src/stores/socket";
 import { validateForm } from "@src/utils/validateForm";
 import { UserStatus } from "@commons/user";
 import { MIN_PASSWORD_LENGTH } from "@commons/general";
+import { useDatasetStore } from "@src/stores/dataset";
+import { usePermissionStore } from "@src/stores/permission";
 
 const auth = useAuthStore();
 const socket = useSocketStore();
+
+const datasetStore = useDatasetStore();
+const permissionStore = usePermissionStore();
 
 // Invited users must change the default password, so the popup cannot be dismissed until they do
 const mustChange = computed(() => auth.user.status === UserStatus.INVITED);
@@ -74,6 +79,8 @@ async function submit() {
                   : "Unable to change your password. Please try again.";
     } finally {
         saving.value = false;
+        datasetStore.fetchDatasets();
+        permissionStore.fetchMine(auth.user.id);
     }
 }
 </script>
