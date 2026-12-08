@@ -18,14 +18,39 @@ const DEFAULT_ABOUT = `This site shows the Brady Lab's datasets as interactive p
 Questions about a dataset or an account? Reach out to the Brady Lab.`;
 
 // Technical details shown under the text
-// Who built the site: replace the placeholders with your name and profile links
-const AUTHOR = {
-    name: "Elizabeth Wright",
-    links: [
-        { label: "LinkedIn", icon: "mdi-linkedin", url: "https://www.linkedin.com/in/e3wright/" },
-        { label: "GitHub", icon: "mdi-github", url: "https://github.com/lizwright06" },
-    ],
-};
+// Who built the site
+
+/*
+    IF YOU CONTRIBUTED TO THIS SITE, ADD YOUR NAME TO THE AUTHORS BELOW
+    MAKE SURE TO LEAVE ONE COMMENTED OUT FOR FUTURE CONTRIBUTORS
+
+*/
+const AUTHORS = [
+    {
+        verbs: "Built",
+        name: "Elizabeth Wright",
+        links: [
+            { label: "LinkedIn", icon: "mdi-linkedin", url: "https://www.linkedin.com/in/e3wright/" },
+            { label: "GitHub", icon: "mdi-github", url: "https://github.com/lizwright06" },
+        ]
+    },
+    {
+        verbs: "With contributions",
+        name: "Future Coop",
+        links: [
+            { label: "LinkedIn", icon: "mdi-linkedin", url: "" },
+            { label: "GitHub", icon: "mdi-github", url: "" },
+        ]
+    },
+    // {
+    //     verbs: "Built, Mainainted, With contributions, etc",
+    //     name: "Your name",
+    //     links: [
+    //         { label: "LinkedIn", icon: "mdi-linkedin", url: "" },
+    //         { label: "GitHub", icon: "mdi-github", url: "" },
+    //     ]
+    // },
+];
 const REPO_URL = "https://github.com/BradyLab/data-visualizer";
 const BUILT_WITH = [
     { label: "Frontend", tech: "Vue 3, Vuetify, Pinia, Vite, TypeScript" },
@@ -145,19 +170,24 @@ async function save() {
                 </ul>
             </section>
 
-            <section aria-label="Built by" class="d-flex align-center flex-wrap ga-2">
-                <span>Built by {{ AUTHOR.name }}</span>
-                <v-btn
-                    v-for="link in AUTHOR.links"
-                    :key="link.label"
-                    :href="link.url"
-                    :icon="link.icon"
-                    :aria-label="`${AUTHOR.name} on ${link.label}`"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    variant="text"
-                    density="comfortable"
-                />
+            <section aria-label="Built by" class="d-flex flex-column">
+                <h3 class="text-subtitle-1 font-weight-bold mt-3">Contributors</h3>
+                <div v-for="AUTHOR in AUTHORS" :key="AUTHOR.name">
+                    <span>
+                        {{ AUTHOR.verbs }} by {{ AUTHOR.name }}
+                    </span>
+                    <v-btn
+                        v-for="link in AUTHOR.links"
+                        :key="link.label"
+                        :href="link.url"
+                        :icon="link.icon"
+                        :aria-label="`${AUTHOR.name} on ${link.label}`"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        variant="text"
+                        density="compact"
+                    />
+                </div>
             </section>
         </template>
     </v-container>
