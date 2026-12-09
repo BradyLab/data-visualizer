@@ -30,7 +30,7 @@ export const ALLOWED_EXTENSIONS: Record<FileTypes, string[]> = {
 };
 
 // Largest accepted cover photo and tissue map; RDS files are only bound by MAX_UPLOAD_BYTES in services/tus.ts
-export const MAX_COVER_BYTES = 20 * 1024 * 1024;
+export const MAX_COVER_BYTES = 25 * 1024 * 1024;
 export const MAX_TISSUE_PLOT_BYTES = 50 * 1024 * 1024;
 
 /** Lowercased extension of an uploaded file name (including the dot), or "" */
