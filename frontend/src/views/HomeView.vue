@@ -3,6 +3,7 @@
 import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import DatasetCover from "@src/components/DatasetCover.vue";
+import MarkdownContent from "@src/components/MarkdownContent.vue";
 import { useAuthStore } from "@src/stores/auth";
 import { useDatasetStore } from "@src/stores/dataset";
 import { DatasetVisibility } from "@commons/dataset";
@@ -76,7 +77,7 @@ function navTo(route: string) {
                                     overflow: hidden;
                                 "
                             >
-                                {{ dataset.description }}
+                                <MarkdownContent :source="dataset.description" description no-links class="card-description" />
                             </div>
                         </v-card-text>
                     </v-card-item>
@@ -85,3 +86,29 @@ function navTo(route: string) {
         </v-row>
     </v-container>
 </template>
+
+<style scoped>
+/* The three-line clamp counts lines, so paragraphs and list items in a card description run together instead of stacking */
+.card-description :deep(p) {
+    display: inline;
+    margin: 0;
+}
+.card-description :deep(ul),
+.card-description :deep(ol) {
+    display: inline;
+    padding: 0;
+    list-style: none;
+}
+.card-description :deep(li) {
+    display: inline;
+}
+.card-description :deep(li)::before {
+    content: "• ";
+}
+.card-description :deep(li + li)::before {
+    content: " • ";
+}
+.card-description :deep(p + p)::before {
+    content: " ";
+}
+</style>

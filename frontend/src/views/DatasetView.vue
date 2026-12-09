@@ -9,6 +9,7 @@ import { useAuthStore } from "@src/stores/auth";
 import { useDatasetStore } from "@src/stores/dataset";
 import { usePermissionStore } from "@src/stores/permission";
 import { DatasetStatus } from "@commons/dataset";
+import MarkdownContent from "@src/components/MarkdownContent.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -249,7 +250,7 @@ watch(
             class="text-body-large description"
             :class="{ 'description-clamped': !descriptionExpanded }"
         >
-            {{ datasetStore.currentDataset.description }}
+            <MarkdownContent :source="datasetStore.currentDataset.description" description />
         </div>
         <v-btn
             v-if="descriptionClamped || descriptionExpanded"

@@ -331,8 +331,9 @@ async function confirmDelete() {
             v-model="dataset.description"
             label="Description"
             placeholder="Type a description of the dataset here"
-            rows="2"
-            hide-details
+            hint="Supports Markdown: **bold**, *italic*, `code`, <u>underline</u>, lists and [links](https://example.org). Headings and images are not shown."
+            persistent-hint
+            rows="3"
             class="mb-4 mx-4"
         ></v-textarea>
 
