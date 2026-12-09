@@ -22,8 +22,8 @@ watch(
 </script>
 
 <template>
-    <!-- Loaded cover, or the fallback color block of the same height -->
-    <v-img v-if="src" :src="src" :height="height" alt="" cover></v-img>
+    <!-- Loaded cover shown whole at its own aspect ratio (no fixed height), or the fallback color block of `height` -->
+    <v-img v-if="src" :src="src" alt=""></v-img>
     <div v-else class="cover-fallback" aria-hidden="true" :style="{ height: `${height}px` }"></div>
 </template>
 
