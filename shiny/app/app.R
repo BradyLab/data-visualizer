@@ -559,10 +559,10 @@ server <- function(input, output, session) {
       return(NULL)
     }
     conditionalPanel(
-      plot_condition(c("UMAP", "PCA", "Heatmap")),
+      plot_condition(c("UMAP", "PCA", "Heatmap", "DotPlot")),
       selectizeInput(
         "group_by",
-        "Group by (UMAP, PCA, Heatmap)",
+        "Group by (UMAP, PCA, Heatmap, Dot)",
         choices = group_choices(),
         selected = label_col(),
         multiple = TRUE,
@@ -577,10 +577,10 @@ server <- function(input, output, session) {
     }
     # One column at a time (picking another swaps it); the x that shows on hover, or "None", goes back to no split
     conditionalPanel(
-      plot_condition(c("UMAP", "PCA", "ViolinPlot")),
+      plot_condition(c("UMAP", "PCA", "ViolinPlot", "DotPlot")),
       selectizeInput(
         "split_by",
-        "Split by (UMAP, PCA, Violin)",
+        "Split by (UMAP, PCA, Violin, Dot)",
         choices = c("None" = "", group_choices()),
         selected = "",
         width = "100%",
@@ -767,7 +767,7 @@ server <- function(input, output, session) {
       PCA = if (n_group_plots() > 1) sprintf("%s colored by %s", kind, group_cols()[[i]]) else kind,
       Heatmap = if (n_heatmaps() > 1) sprintf("Heatmap grouped by %s", group_cols()[[i]]) else "Heatmap",
       ViolinPlot = "Violin plot",
-      DotPlot = "Dot plot",
+      DotPlot = if (n_heatmaps() > 1) sprintf("Dot plot grouped by %s", group_cols()[[i]]) else "Dot plot",
       TissuePlot = "Tissue plot",
       TissueCells = "Tissue map with cell types",
       id
@@ -783,8 +783,8 @@ server <- function(input, output, session) {
     ids <- unlist(lapply(shown(), function(p) {
       if (p %in% c("UMAP", "PCA")) {
         paste0("plot_", p, "_", seq_len(n_group_plots()))
-      } else if (p == "Heatmap") {
-        paste0("plot_Heatmap_", seq_len(n_heatmaps()))
+      } else if (p %in% c("Heatmap", "DotPlot")) {
+        paste0("plot_", p, "_", seq_len(n_heatmaps()))
       } else if (p == "TissuePlot" && length(selection()$genes) > 0) {
         c("plot_TissueCells", "plot_TissuePlot")
       } else {
@@ -866,7 +866,7 @@ server <- function(input, output, session) {
     group <- intersect(selection()$group_by, names(group_counts()))
     if (length(group) == 0) label_col() else head(group, MAX_GROUP_PLOTS)
   })
-  # The heatmap needs genes, so unlike the UMAP and PCA it is drawn once per group by column even when genes are picked
+  # The heatmap and dot plot need genes, so unlike the UMAP and PCA they are drawn once per group by column even when genes are picked
   n_heatmaps <- reactive(if (!has_clusters()) 1 else length(group_cols()))
   # Genes color the cells by expression, so group by does not apply and one chart is enough
   n_group_plots <- reactive(if (!has_clusters() || length(selection()$genes) > 0) 1 else length(group_cols()))
@@ -950,7 +950,7 @@ server <- function(input, output, session) {
     genes <- d$genes
     cells <- sprintf("%s cells", format(nrow(d$cells), big.mark = ","))
     split_text <- if (!is.null(d$splits)) sprintf(" One panel per value of %s (%s).", selection()$split_by, list_text(d$splits)) else ""
-    group <- if (kind %in% c("UMAP", "PCA", "Heatmap") && length(d$group_cols) >= i) d$group_cols[[i]] else NULL
+    group <- if (kind %in% c("UMAP", "PCA", "Heatmap", "DotPlot") && length(d$group_cols) >= i) d$group_cols[[i]] else NULL
     groups <- if (!is.null(group)) list_text(level_order(group, d[["cells"]][[paste0("grp", i)]])) else ""
     switch(
       kind,
@@ -984,9 +984,11 @@ server <- function(input, output, session) {
         split_text
       ),
       DotPlot = sprintf(
-        "Dot plot of %s (columns) by cluster (%s). Dot size is the percent of cells expressing the gene, color is the scaled average expression.",
+        "Dot plot of %s (columns) by %s (%s). Dot size is the percent of cells expressing the gene, color is the scaled average expression.%s",
         list_text(genes),
-        list_text(d$clusters)
+        group,
+        groups,
+        split_text
       ),
       Heatmap = sprintf(
         "Heatmap of the expression of %s: a column per cell, grouped by %s (%s), a row per gene.",
@@ -1150,7 +1152,6 @@ server <- function(input, output, session) {
   }
 
   n_genes <- function() max(1, length(selection()$genes))
-  n_clusters <- function() if (length(selection()$cell_types)) length(selection()$cell_types) else length(all_clusters())
 
   # Rows and columns of panels in the UMAP / PCA plot, mirroring the facets in scatter_plot (an upper bound when cells are filtered out)
   scatter_base_height <- function(id) {
@@ -1265,9 +1266,31 @@ server <- function(input, output, session) {
     out
   }
 
-  # Like Seurat's DotPlot: dot size is the percent of cells expressing, color the scaled average expression
-  output$plot_DotPlot <- renderPlot(height = function() as.integer(max(350, 120 + 28 * n_clusters())), alt = chart_alt("DotPlot"), {
-    sm <- cluster_summary(long_expression(plot_data()))
+  # Like Seurat's DotPlot: dot size is the percent of cells expressing, color the scaled average expression. One chart per Group by
+  # column (rows are its values; the cell labels by default); Split by draws a panel per value of a column, each with its own dots
+  dot_plot <- function(i) {
+    d <- plot_data()
+    shiny::validate(shiny::need(length(d$genes) > 0, "Pick at least one gene, then press Update plots."))
+    grp <- d$cells[[paste0("grp", i)]]
+    lv <- level_order(d$group_cols[[i]], grp)
+    df <- data.frame(
+      cluster = factor(rep(grp, times = length(d$genes)), levels = lv),
+      gene = factor(rep(d$genes, each = nrow(d$cells)), levels = d$genes),
+      value = as.vector(d$expr)
+    )
+    split <- !is.null(d$splits)
+    if (split) {
+      df$spl <- factor(rep(d$cells$spl, times = length(d$genes)), levels = d$splits)
+      stats <- aggregate(value ~ cluster + gene + spl, df, function(v) c(avg = mean(expm1(v)), pct = 100 * mean(v > 0)))
+    } else {
+      stats <- aggregate(value ~ cluster + gene, df, function(v) c(avg = mean(expm1(v)), pct = 100 * mean(v > 0)))
+    }
+    sm <- stats[setdiff(names(stats), "value")]
+    sm$avg <- stats$value[, "avg"]
+    sm$pct <- stats$value[, "pct"]
+    # Scaled per gene across the rows (and panels) drawn, clipped like Seurat
+    sm$scaled <- ave(log1p(sm$avg), sm$gene, FUN = function(v) if (length(v) < 2 || sd(v) == 0) 0 else as.vector(scale(v)))
+    sm$scaled <- pmax(pmin(sm$scaled, 2.5), -2.5)
     p <- ggplot(sm, aes(gene, cluster, size = pct, color = scaled)) +
       geom_point() +
       scale_size(range = c(0, 8), limits = c(0, 100)) +
@@ -1275,8 +1298,30 @@ server <- function(input, output, session) {
       labs(x = NULL, y = NULL, size = "% expressed", color = "Avg. expression\n(scaled)") +
       theme_classic(base_size = 14) +
       theme(axis.text.x = element_text(angle = 45, hjust = 1), panel.grid.major = element_line(color = "grey92"))
-    remember("plot_DotPlot", p)
-  })
+    if (split) {
+      p <- p + facet_wrap(~spl, nrow = 1)
+    }
+    if (length(d$group_cols) > 1) {
+      p <- p + ggtitle(d$group_cols[[i]])
+    }
+    p
+  }
+
+  # One output per group by column, plot_DotPlot_1 ... plot_DotPlot_<MAX_GROUP_PLOTS>; the page only holds as many as are picked
+  for (i in seq_len(MAX_GROUP_PLOTS)) {
+    local({
+      i <- i
+      id <- paste0("plot_DotPlot_", i)
+      height <- function() {
+        rows <- tryCatch(nlevels(factor(plot_data()$cells[[paste0("grp", i)]])), error = function(e) 10)
+        as.integer(max(350, 120 + 28 * rows))
+      }
+      output[[id]] <- renderPlot(height = height, alt = chart_alt("DotPlot", i), {
+        req(i <= n_heatmaps())
+        remember(id, dot_plot(i))
+      })
+    })
+  }
 
   # The column whose values name the outlines of the tissue map: tissue_type, else the cell labels (with a note under the plot)
   tissue_col <- reactive(if (TISSUE_COL %in% columns()) TISSUE_COL else label_col())
@@ -1578,8 +1623,8 @@ server <- function(input, output, session) {
   # 300 dpi. Registered only for viewers with DOWNLOAD access or above, so no other viewer has a download URL to call.
   if (can_download) {
     plot_height <- function(id) session$clientData[[paste0("output_", id, "_height")]] %||% 600
-    group_ids <- as.vector(outer(c("plot_UMAP_", "plot_PCA_", "plot_Heatmap_"), seq_len(MAX_GROUP_PLOTS), paste0))
-    for (id in c(group_ids, "plot_ViolinPlot", "plot_DotPlot", "plot_TissuePlot", "plot_TissueCells")) {
+    group_ids <- as.vector(outer(c("plot_UMAP_", "plot_PCA_", "plot_Heatmap_", "plot_DotPlot_"), seq_len(MAX_GROUP_PLOTS), paste0))
+    for (id in c(group_ids, "plot_ViolinPlot", "plot_TissuePlot", "plot_TissueCells")) {
       for (ext in names(DOWNLOAD_FORMATS)) {
         local({
           id <- id
