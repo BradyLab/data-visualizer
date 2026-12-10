@@ -22,3 +22,28 @@ export function renderMarkdown(source: string): string {
         FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select"],
     });
 }
+
+// Dataset descriptions allow inline formatting (bold, italics, strikethrough, code, links, and underline written as <u>text</u>,
+// since Markdown has no underline), lists, and paragraphs/line breaks.
+// Headings are shown as plain paragraphs and images are dropped; any other tag (tables, raw HTML) is reduced to its text
+const descriptionMarked = new Marked({
+    gfm: true,
+    breaks: true,
+    renderer: {
+        heading({ tokens }) {
+            return `<p>${this.parser.parseInline(tokens)}</p>\n`;
+        },
+        image() {
+            return "";
+        },
+    },
+});
+
+/** A dataset description as sanitized HTML with inline formatting and lists, but no headings or images. `links: false` keeps the link text without the link (for use inside a link) */
+export function renderDescription(source: string, { links = true }: { links?: boolean } = {}): string {
+    const html = descriptionMarked.parse(source, { async: false });
+    return DOMPurify.sanitize(html, {
+        ALLOWED_TAGS: ["p", "br", "strong", "b", "em", "i", "del", "s", "code", "u", "ul", "ol", "li", ...(links ? ["a"] : [])],
+        ALLOWED_ATTR: links ? ["href", "title"] : [],
+    });
+}

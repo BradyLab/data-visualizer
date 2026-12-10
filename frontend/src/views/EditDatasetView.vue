@@ -16,6 +16,9 @@ const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 const datasetStore = useDatasetStore();
+// Shown under the description box (kept out of the template: the backticks and <u> confuse the type checker)
+const DESCRIPTION_HINT =
+    "Supports Markdown: **bold**, *italic*, `code`, <u>underline</u>, lists and [links](https://example.org). Headings and images are not shown.";
 const fileStore = useFileStore();
 const permissionStore = usePermissionStore();
 const userStore = useUserStore();
@@ -331,8 +334,9 @@ async function confirmDelete() {
             v-model="dataset.description"
             label="Description"
             placeholder="Type a description of the dataset here"
-            rows="2"
-            hide-details
+            :hint="DESCRIPTION_HINT"
+            persistent-hint
+            rows="3"
             class="mb-4 mx-4"
         ></v-textarea>
 

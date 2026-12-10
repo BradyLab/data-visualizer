@@ -1,10 +1,14 @@
 <script setup lang="ts">
 // Shows Markdown text as formatted, sanitized HTML (see utils/markdown.ts)
 import { computed } from "vue";
-import { renderMarkdown } from "@src/utils/markdown";
+import { renderDescription, renderMarkdown } from "@src/utils/markdown";
 
-const props = defineProps<{ source: string }>();
-const html = computed(() => renderMarkdown(props.source));
+// `description` limits the output to inline formatting (no headings or images), as used for dataset descriptions;
+// `noLinks` also drops links, for text inside a link
+const props = defineProps<{ source: string; description?: boolean; noLinks?: boolean }>();
+const html = computed(() =>
+    props.description ? renderDescription(props.source, { links: !props.noLinks }) : renderMarkdown(props.source)
+);
 </script>
 
 <template>
@@ -18,6 +22,9 @@ const html = computed(() => renderMarkdown(props.source));
 .markdown-body {
     line-height: 1.6;
     overflow-wrap: anywhere;
+}
+.markdown-body :deep(p:last-child) {
+    margin-bottom: 0;
 }
 .markdown-body :deep(h2) {
     font-size: 1.5rem;
