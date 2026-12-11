@@ -1019,6 +1019,9 @@ server <- function(input, output, session) {
     p
   }
 
+  # Split by panel headings wrap onto several lines instead of being cut off when a value is longer than its panel is wide
+  split_labeller <- labeller(spl = label_wrap_gen(width = 15))
+
   # Panels of about 4:3 cells, 350-700 px tall each
   grid_height <- function(id, rows, cols) {
     as.integer(rows * max(350, min(700, plot_width(id) / cols * 0.75)))
@@ -1102,7 +1105,7 @@ server <- function(input, output, session) {
       p <- p +
         scale_color_viridis_c(option = "plasma", direction = -1, begin = 0.1, end = 0.9, na.value = "lightgrey", limits = limits) +
         labs(color = "Expression")
-      if (split) p + facet_grid(gene ~ spl) else p + facet_wrap(~gene, ncol = ceiling(sqrt(length(d$genes))))
+      if (split) p + facet_grid(gene ~ spl, labeller = split_labeller) else p + facet_wrap(~gene, ncol = ceiling(sqrt(length(d$genes))))
     } else {
       # Seurat's LabelClusters: the label sits at the median of each group's coordinates (in each panel when split)
       if (d$label) {
@@ -1118,7 +1121,7 @@ server <- function(input, output, session) {
       if (isTRUE(legend$bottom)) {
         p <- p + theme(legend.position = "bottom")
       }
-      if (split) p + facet_wrap(~spl, ncol = min(nlevels(df$spl), 4)) else p
+      if (split) p + facet_wrap(~spl, ncol = min(nlevels(df$spl), 4), labeller = split_labeller) else p
     }
   }
 
@@ -1266,6 +1269,9 @@ server <- function(input, output, session) {
     out
   }
 
+  # Pixels a tilted split by heading needs above (and to the right of) its panel, for the longest of the values
+  split_heading_room <- function(values) as.integer(min(300, 10 + 2 * max(nchar(values))))
+
   # Like Seurat's DotPlot: dot size is the percent of cells expressing, color the scaled average expression. One chart per Group by
   # column (rows are its values; the cell labels by default); Split by draws a panel per value of a column, each with its own dots
   dot_plot <- function(i) {
@@ -1297,9 +1303,25 @@ server <- function(input, output, session) {
       scale_color_viridis_c(option = "plasma", direction = -1, begin = 0.1, end = 0.9) +
       labs(x = NULL, y = NULL, size = "% expressed", color = "Avg. expression\n(scaled)") +
       theme_classic(base_size = 14) +
-      theme(axis.text.x = element_text(angle = 45, hjust = 1), panel.grid.major = element_line(color = "grey92"))
+      theme(
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        panel.grid.major = element_line(color = "grey92"),
+        # The tilted gene names reach to the left of the first dot, past the row names: make room so the first one is not cut off
+        plot.margin = margin(t = 5, r = 5, b = 5, l = max(nchar(d$genes)))
+      )
     if (split) {
-      p <- p + facet_wrap(~spl, nrow = 1)
+      # All panels in one row; the headings are tilted 45 degrees like the gene labels. A tilted heading reaches about 0.55 of its length
+      # (about 7 px a character) up and to the right, past its strip, so the strips do not clip and the top margin makes room (the last
+      # heading runs over the legend column, which is empty at the top)
+      room <- split_heading_room(levels(df$spl))
+      p <- p +
+        facet_wrap(~spl, nrow = 1) +
+        theme(
+          strip.background = element_blank(),
+          strip.clip = "off",
+          strip.text = element_text(angle = 45, hjust = 0, vjust = 0),
+          plot.margin = margin(t = room, r = 5, b = 5, l = 2 * max(nchar(d$genes)))
+        )
     }
     if (length(d$group_cols) > 1) {
       p <- p + ggtitle(d$group_cols[[i]])
@@ -1314,7 +1336,12 @@ server <- function(input, output, session) {
       id <- paste0("plot_DotPlot_", i)
       height <- function() {
         rows <- tryCatch(nlevels(factor(plot_data()$cells[[paste0("grp", i)]])), error = function(e) 10)
-        as.integer(max(350, 120 + 28 * rows))
+        # Room for the tilted headings above the rows
+        room <- tryCatch(split_heading_room(levels(factor(plot_data()$cells$spl))), error = function(e) 0L)
+        # and for the tilted gene names under them, which are as long as the longest gene name
+        genes <- tryCatch(plot_data()$genes, error = function(e) character())
+        gene_room <- if (length(genes)) as.integer(4 * max(nchar(genes))) else 0L
+        as.integer(max(350, 120 + room + gene_room + 28 * rows))
       }
       output[[id]] <- renderPlot(height = height, alt = chart_alt("DotPlot", i), {
         req(i <= n_heatmaps())
