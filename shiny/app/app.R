@@ -167,13 +167,6 @@ DOWNLOAD_FORMATS <- c(png = "PNG", pdf = "PDF", svg = "SVG")
 # Columns with more distinct values than this are not offered to group or split the UMAP and PCA by
 MAX_GROUPS <- 50
 
-# Dot plots: the most graphs one can fan out into (one per gene), the most rows a graph draws, the joiner of the values of several y
-# columns (rows are all the combinations that have cells), and the axis value that stands for the genes
-MAX_DOT_PLOTS <- 20
-MAX_DOT_ROWS <- 50
-DOT_JOIN <- " \u00b7 "
-GENE_AXIS <- "(genes)"
-
 # Limits of the chart width box (px)
 MIN_CHART_WIDTH <- 300
 MAX_CHART_WIDTH <- 1200
@@ -388,8 +381,7 @@ ui <- fluidPage(
       ),
       div(class = "accent", style = "margin-top: 25px", checkboxInput("label", "Label clusters", value = TRUE)),
       uiOutput("na_cutoff_picker"),
-      uiOutput("violin_options"),
-      uiOutput("dot_options")
+      uiOutput("violin_options")
     ),
     fluidRow(
       column(12, actionButton("generate", "Update plots", class = "btn-primary")),
@@ -527,33 +519,6 @@ server <- function(input, output, session) {
     counts[counts <= MAX_GROUPS | names(counts) %in% label_col()]
   })
 
-  # The dot plot's axes from what was picked: x is one value (a column, or the genes); y is one or more columns, or the genes alone. A column
-  # is on one axis only, the genes on one axis only, and an empty axis is the default (genes on x, the cell labels on y)
-  dot_axes <- function(x, y) {
-    cols <- names(group_counts())
-    x <- if (length(x) == 1 && x %in% c(GENE_AXIS, cols)) x else GENE_AXIS
-    y <- intersect(y, c(GENE_AXIS, cols))
-    if (x == GENE_AXIS) {
-      y <- setdiff(y, GENE_AXIS)
-      if (length(y) == 0) y <- label_col()
-    } else if (GENE_AXIS %in% y) {
-      y <- GENE_AXIS
-    } else {
-      y <- setdiff(y, x)
-      if (length(y) == 0) y <- setdiff(c(label_col(), cols), x)[[1]]
-    }
-    list(x = x, y = y, gene_axis = if (x == GENE_AXIS) "x" else if (identical(y, GENE_AXIS)) "y" else "none")
-  }
-  # One label per combination of the values in the columns `cols` (vals: a vector per column, the same length), joined by DOT_JOIN
-  dot_keys <- function(vals) if (length(vals) == 1) as.character(vals[[1]]) else do.call(paste, c(unname(vals), sep = DOT_JOIN))
-  # The combinations that occur, ordered by the level order of the first column, then the second, and so on
-  dot_key_levels <- function(cols, vals) {
-    key <- dot_keys(vals)
-    first <- !duplicated(key)
-    ranks <- lapply(seq_along(cols), function(k) match(vals[[k]][first], level_order(cols[[k]], vals[[k]])))
-    key[first][do.call(order, unname(ranks))]
-  }
-
   # The tissue map of the dataset (read once per session); the tissue plot needs it, so it is not offered without one
   tissue_path <- TISSUE_PLOT_file(dataset_id)
   TISSUE_PLOT <- if (is.null(tissue_path)) NULL else read_TISSUE_PLOT(tissue_path)
@@ -594,10 +559,10 @@ server <- function(input, output, session) {
       return(NULL)
     }
     conditionalPanel(
-      plot_condition(c("UMAP", "PCA", "Heatmap")),
+      plot_condition(c("UMAP", "PCA", "Heatmap", "DotPlot")),
       selectizeInput(
         "group_by",
-        "Group by (UMAP, PCA, Heatmap)",
+        "Group by (UMAP, PCA, Heatmap, Dot)",
         choices = group_choices(),
         selected = label_col(),
         multiple = TRUE,
@@ -612,130 +577,16 @@ server <- function(input, output, session) {
     }
     # One column at a time (picking another swaps it); the x that shows on hover, or "None", goes back to no split
     conditionalPanel(
-      plot_condition(c("UMAP", "PCA", "ViolinPlot")),
+      plot_condition(c("UMAP", "PCA", "ViolinPlot", "DotPlot")),
       selectizeInput(
         "split_by",
-        "Split by (UMAP, PCA, Violin)",
+        "Split by (UMAP, PCA, Violin, Dot)",
         choices = c("None" = "", group_choices()),
         selected = "",
         width = "100%",
         options = list(plugins = list("clear_button"))
       )
     )
-  })
-
-  # The dot plot's own options in place of group by and split by: what goes on each axis (a metadata column, or the genes), whether each
-  # gene gets its own graph, whether the graphs share one color scale, and which rows and columns to show. They are only hidden, like the
-  # others, so a choice made earlier is still there when the dot plot comes back.
-  gene_on_axis_js <- sprintf("input.dot_x == '%s' || (input.dot_y && input.dot_y.indexOf('%s') >= 0)", GENE_AXIS, GENE_AXIS)
-  y_is_gene_js <- sprintf("(input.dot_y && input.dot_y.indexOf('%s') >= 0)", GENE_AXIS)
-  dot_condition <- function(extra) sprintf("(%s) && (%s)", plot_condition("DotPlot"), extra)
-  output$dot_options <- renderUI({
-    if (!has_genes || length(group_choices()) == 0) {
-      return(NULL)
-    }
-    cols <- group_choices()
-    tagList(
-      conditionalPanel(
-        plot_condition("DotPlot"),
-        selectizeInput(
-          "dot_x",
-          "X axis (Dot)",
-          choices = c(Gene = GENE_AXIS, setNames(setdiff(cols, label_col()), setdiff(cols, label_col()))),
-          selected = GENE_AXIS,
-          width = "100%"
-        )
-      ),
-      conditionalPanel(
-        plot_condition("DotPlot"),
-        selectizeInput(
-          "dot_y",
-          "Y axis (Dot)",
-          choices = cols,
-          selected = label_col(),
-          multiple = TRUE,
-          width = "100%",
-          options = list(plugins = list("remove_button"))
-        )
-      ),
-      conditionalPanel(
-        dot_condition(gene_on_axis_js),
-        div(class = "accent", style = "margin-top: 25px", checkboxInput("dot_per_gene", "Each gene on its own graph (Dot)", value = FALSE))
-      ),
-      conditionalPanel(
-        dot_condition(sprintf("input.gene && input.gene.length > 1 && (!(%s) || input.dot_per_gene)", gene_on_axis_js)),
-        radioButtons(
-          "dot_scale",
-          "Color scale (Dot)",
-          choices = c("Per graph" = "graph", "Shared by all graphs" = "global"),
-          selected = "graph",
-          inline = TRUE
-        )
-      ),
-      conditionalPanel(
-        dot_condition(sprintf("!%s", y_is_gene_js)),
-        selectizeInput(
-          "dot_filter_y",
-          "Show only these rows (Dot)",
-          choices = NULL,
-          multiple = TRUE,
-          width = "100%",
-          options = list(placeholder = "All rows", plugins = list("remove_button", "clear_button"))
-        )
-      ),
-      conditionalPanel(
-        dot_condition(sprintf("input.dot_x != '%s'", GENE_AXIS)),
-        selectizeInput(
-          "dot_filter_x",
-          "Show only these columns (Dot)",
-          choices = NULL,
-          multiple = TRUE,
-          width = "100%",
-          options = list(placeholder = "All columns", plugins = list("remove_button", "clear_button"))
-        )
-      )
-    )
-  })
-
-  # What each axis may hold: the genes only on their own, and no column on both axes. The choices follow the other axis right away (the
-  # chart only changes at Update plots). An axis whose value is no longer allowed falls back to the first one that is.
-  observe({
-    req(has_genes, length(group_choices()) > 0, !is.null(input$dot_x))
-    cols <- group_choices()
-    ys <- input$dot_y %||% character()
-    x_choices <- function(ys) if (GENE_AXIS %in% ys) cols else c(GENE_AXIS, setdiff(cols, ys))
-    x <- input$dot_x
-    if (!x %in% x_choices(ys)) {
-      x <- x_choices(ys)[[1]]
-    }
-    y_choices <- if (x == GENE_AXIS) {
-      cols
-    } else if (GENE_AXIS %in% ys) {
-      GENE_AXIS
-    } else if (length(ys) == 0) {
-      c(GENE_AXIS, setdiff(cols, x))
-    } else {
-      setdiff(cols, x)
-    }
-    ys <- intersect(ys, y_choices)
-    named <- function(v) setNames(v, ifelse(v == GENE_AXIS, "Gene", v))
-    updateSelectizeInput(session, "dot_x", choices = named(x_choices(ys)), selected = x)
-    updateSelectizeInput(session, "dot_y", choices = named(y_choices), selected = ys)
-  })
-
-  # The rows and columns the filters offer: the values (or combinations of values, for several y columns) the cells have in the columns on
-  # the axes, in the order of the object's levels
-  observe({
-    plots <- if (length(input$plots)) input$plots else default_plots
-    req(has_genes, has_clusters(), "DotPlot" %in% plots, !is.null(input$dot_x))
-    ax <- dot_axes(input$dot_x, input$dot_y)
-    offer <- function(id, cols) {
-      df <- dbGetQuery(con, cells_sql(paste("DISTINCT", paste(dbQuoteIdentifier(con, cols), collapse = ", "))))
-      lv <- dot_key_levels(cols, lapply(df, as.character))
-      updateSelectizeInput(session, id, choices = lv, selected = intersect(isolate(input[[id]]), lv), server = TRUE)
-    }
-    if (ax$gene_axis != "y") offer("dot_filter_y", ax$y)
-    if (ax$x != GENE_AXIS) offer("dot_filter_x", ax$x)
   })
 
   # scCustomize's na_cutoff: cells expressing a picked gene at or below it are drawn grey under the others (UMAP and PCA only); empty (NA) is no cutoff
@@ -822,12 +673,6 @@ server <- function(input, output, session) {
         label = isTRUE(input$label),
         group_by = input$group_by,
         split_by = input$split_by %||% "",
-        dot_x = input$dot_x,
-        dot_y = input$dot_y,
-        dot_per_gene = isTRUE(input$dot_per_gene),
-        dot_scale = input$dot_scale %||% "graph",
-        dot_filter_x = input$dot_filter_x,
-        dot_filter_y = input$dot_filter_y,
         na_cutoff = input$na_cutoff %||% NA_real_,
         violin_median = isTRUE(input$violin_median),
         violin_box = isTRUE(input$violin_box)
@@ -845,13 +690,11 @@ server <- function(input, output, session) {
     if (length(chosen) == 0) default_plots else SUPPORTED_PLOTS[SUPPORTED_PLOTS %in% chosen]
   })
 
-  # A split by column, the violin or heat plot, or a dot plot with columns of dots makes the charts wide, so picking one sets the chart width to its maximum, and
+  # A split by column or the violin, dot or heat plot makes the charts wide, so picking one sets the chart width to its maximum, and
   # going back to none sets the default; the width can still be changed afterwards. An empty plot picker means the defaults.
   observe({
     plots <- if (length(input$plots)) input$plots else default_plots
-    # The dot plot is only narrow with one gene per graph and the genes on x, which leaves a single column of dots
-    narrow_dot <- tryCatch(dot_axes(input$dot_x, input$dot_y)$x == GENE_AXIS && isTRUE(input$dot_per_gene), error = function(e) FALSE)
-    wide <- nzchar(input$split_by %||% "") || any(c("ViolinPlot", "Heatmap") %in% plots) || ("DotPlot" %in% plots && !narrow_dot)
+    wide <- nzchar(input$split_by %||% "") || any(c("ViolinPlot", "DotPlot", "Heatmap") %in% plots)
     updateNumericInput(session, "chart_size", value = if (wide) MAX_CHART_WIDTH else 600)
   })
 
@@ -924,7 +767,7 @@ server <- function(input, output, session) {
       PCA = if (n_group_plots() > 1) sprintf("%s colored by %s", kind, group_cols()[[i]]) else kind,
       Heatmap = if (n_heatmaps() > 1) sprintf("Heatmap grouped by %s", group_cols()[[i]]) else "Heatmap",
       ViolinPlot = "Violin plot",
-      DotPlot = if (dot_spec()$per_gene && length(selection()$genes) > 0) sprintf("Dot plot of %s", selection()$genes[[i]]) else "Dot plot",
+      DotPlot = if (n_heatmaps() > 1) sprintf("Dot plot grouped by %s", group_cols()[[i]]) else "Dot plot",
       TissuePlot = "Tissue plot",
       TissueCells = "Tissue map with cell types",
       id
@@ -940,10 +783,8 @@ server <- function(input, output, session) {
     ids <- unlist(lapply(shown(), function(p) {
       if (p %in% c("UMAP", "PCA")) {
         paste0("plot_", p, "_", seq_len(n_group_plots()))
-      } else if (p == "Heatmap") {
-        paste0("plot_Heatmap_", seq_len(n_heatmaps()))
-      } else if (p == "DotPlot") {
-        paste0("plot_DotPlot_", seq_len(n_dot_graphs()))
+      } else if (p %in% c("Heatmap", "DotPlot")) {
+        paste0("plot_", p, "_", seq_len(n_heatmaps()))
       } else if (p == "TissuePlot" && length(selection()$genes) > 0) {
         c("plot_TissueCells", "plot_TissuePlot")
       } else {
@@ -969,13 +810,7 @@ server <- function(input, output, session) {
           div(
             style = sprintf(
               "width: %dpx; max-width: 100%%;",
-              if (length(selection()$genes) > 0 && grepl("^plot_(UMAP|PCA)_", id)) {
-                gene_size
-              } else if (grepl("^plot_DotPlot_", id)) {
-                tryCatch(dot_box_width(size), error = function(e) size)
-              } else {
-                size
-              }
+              if (length(selection()$genes) > 0 && grepl("^plot_(UMAP|PCA)_", id)) gene_size else size
             ),
             tags$h3(class = "sr-only", chart_title(id)),
             plotOutput(id, width = "100%", height = "auto"),
@@ -1031,7 +866,7 @@ server <- function(input, output, session) {
     group <- intersect(selection()$group_by, names(group_counts()))
     if (length(group) == 0) label_col() else head(group, MAX_GROUP_PLOTS)
   })
-  # The heatmap needs genes, so unlike the UMAP and PCA it is drawn once per group by column even when genes are picked
+  # The heatmap and dot plot need genes, so unlike the UMAP and PCA they are drawn once per group by column even when genes are picked
   n_heatmaps <- reactive(if (!has_clusters()) 1 else length(group_cols()))
   # Genes color the cells by expression, so group by does not apply and one chart is enough
   n_group_plots <- reactive(if (!has_clusters() || length(selection()$genes) > 0) 1 else length(group_cols()))
@@ -1045,8 +880,6 @@ server <- function(input, output, session) {
     # Group and split only count when they name a column we offered (the picker can be stale after a reload)
     group <- group_cols()
     split <- if (isTRUE(sel$split_by %in% names(group_counts()))) sel$split_by else NULL
-    # The dot plot's axis columns, as dot1, dot2, ...
-    dcols <- if ("DotPlot" %in% shown()) dot_spec()$cols else character()
     q <- function(col, as) paste(dbQuoteIdentifier(con, col), "AS", as)
     cells <- dbGetQuery(
       con,
@@ -1057,8 +890,7 @@ server <- function(input, output, session) {
           pcs,
           q(label_col(), "cluster"),
           q(group, paste0("grp", seq_along(group))),
-          if (!is.null(split)) q(split, "spl"),
-          if (length(dcols)) q(dcols, paste0("dot", seq_along(dcols)))
+          if (!is.null(split)) q(split, "spl")
         ),
         collapse = ", "
       ))
@@ -1069,9 +901,6 @@ server <- function(input, output, session) {
     }
     if (!is.null(split)) {
       cells$spl <- as.character(cells$spl)
-    }
-    for (k in seq_along(dcols)) {
-      cells[[paste0("dot", k)]] <- as.character(cells[[paste0("dot", k)]])
     }
     selected <- if (length(sel$cell_types)) cells$cluster %in% sel$cell_types else rep(TRUE, nrow(cells))
     keep <- selected
@@ -1121,7 +950,7 @@ server <- function(input, output, session) {
     genes <- d$genes
     cells <- sprintf("%s cells", format(nrow(d$cells), big.mark = ","))
     split_text <- if (!is.null(d$splits)) sprintf(" One panel per value of %s (%s).", selection()$split_by, list_text(d$splits)) else ""
-    group <- if (kind %in% c("UMAP", "PCA", "Heatmap") && length(d$group_cols) >= i) d$group_cols[[i]] else NULL
+    group <- if (kind %in% c("UMAP", "PCA", "Heatmap", "DotPlot") && length(d$group_cols) >= i) d$group_cols[[i]] else NULL
     groups <- if (!is.null(group)) list_text(level_order(group, d[["cells"]][[paste0("grp", i)]])) else ""
     switch(
       kind,
@@ -1154,20 +983,13 @@ server <- function(input, output, session) {
         list_text(d$clusters),
         split_text
       ),
-      DotPlot = {
-        dd <- dot_data()
-        sp <- dd$spec
-        gi <- dd$graphs[[i]]
-        axis_text <- function(is_gene, cols, lv) {
-          if (is_gene) sprintf("genes (%s)", list_text(gi)) else sprintf("%s (%s)", paste(cols, collapse = " and "), list_text(lv))
-        }
-        sprintf(
-          "Dot plot with %s on the x axis and %s on the y axis. Dot size is the percent of cells expressing the gene, color is the scaled average expression.%s",
-          axis_text(sp$gene_axis == "x", sp$x, dd$x_levels),
-          axis_text(sp$gene_axis == "y", sp$y, dd$y_levels),
-          if (sp$per_gene) sprintf(" This graph is for the gene %s.", gi) else ""
-        )
-      },
+      DotPlot = sprintf(
+        "Dot plot of %s (columns) by %s (%s). Dot size is the percent of cells expressing the gene, color is the scaled average expression.%s",
+        list_text(genes),
+        group,
+        groups,
+        split_text
+      ),
       Heatmap = sprintf(
         "Heatmap of the expression of %s: a column per cell, grouped by %s (%s), a row per gene.",
         list_text(genes),
@@ -1447,175 +1269,82 @@ server <- function(input, output, session) {
     out
   }
 
-  # ---- dot plot ------------------------------------------------------------------------------------------------------------------------
-  # The axes as of the last press of Update plots (see dot_axes), whether each gene gets its own graph (always when the genes are on
-  # neither axis, as then a graph is a grid of x values by y rows) and the scale the colors share
-  dot_spec <- reactive({
-    req(has_clusters())
-    sel <- selection()
-    ax <- dot_axes(sel$dot_x, sel$dot_y)
-    ax$per_gene <- ax$gene_axis == "none" || isTRUE(sel$dot_per_gene)
-    ax$scale <- if (identical(sel$dot_scale, "global")) "global" else "graph"
-    ax$cols <- c(if (ax$x != GENE_AXIS) ax$x, if (!identical(ax$y, GENE_AXIS)) ax$y)
-    ax
-  })
-  n_dot_graphs <- reactive({
-    genes <- length(selection()$genes)
-    if (genes == 0 || !dot_spec()$per_gene) 1 else min(genes, MAX_DOT_PLOTS)
-  })
+  # Pixels a tilted split by heading needs above (and to the right of) its panel, for the longest of the values
+  split_heading_room <- function(values) as.integer(min(300, 10 + 2 * max(nchar(values))))
 
-  # The numbers behind the dot plot: per gene, x value and row, the percent of cells expressing and the average expression (and its z-score,
-  # scaled per gene across the dots of its graph, or across all dots of all graphs when the graphs share one scale, clipped like Seurat).
-  # The row and column filters come first, so the scale is relative to what is shown; combinations without cells have no row.
-  dot_data <- reactive({
-    d <- plot_data()
-    sp <- dot_spec()
-    sel <- selection()
-    shiny::validate(shiny::need(length(d$genes) > 0, "Pick at least one gene, then press Update plots."))
-    cells <- d$cells
-    n <- nrow(cells)
-    x_at <- if (sp$x != GENE_AXIS) 1L else 0L
-    xv <- if (sp$x != GENE_AXIS) cells$dot1
-    ylist <- if (!identical(sp$y, GENE_AXIS)) lapply(seq_along(sp$y), function(k) cells[[paste0("dot", x_at + k)]])
-    yk <- if (!is.null(ylist)) dot_keys(ylist)
-    keep <- rep(TRUE, n)
-    if (!is.null(yk) && length(sel$dot_filter_y)) keep <- keep & yk %in% sel$dot_filter_y
-    if (!is.null(xv) && length(sel$dot_filter_x)) keep <- keep & xv %in% sel$dot_filter_x
-    shiny::validate(shiny::need(any(keep), "No cells match the row and column filters"))
-    notes <- character()
-    y_levels <- if (!is.null(yk)) dot_key_levels(sp$y, lapply(ylist, `[`, keep))
-    if (length(y_levels) > MAX_DOT_ROWS) {
-      notes <- c(notes, sprintf("Showing the first %d of %d rows; use the row filter to pick others.", MAX_DOT_ROWS, length(y_levels)))
-      y_levels <- head(y_levels, MAX_DOT_ROWS)
-      keep <- keep & yk %in% y_levels
-    }
-    idx <- which(keep)
-    xv <- xv[idx]
-    yk <- yk[idx]
-    expr <- d$expr[idx, , drop = FALSE]
-    x_levels <- if (!is.null(xv)) level_order(sp$x, xv)
-
-    # The genes drawn: a graph each (up to MAX_DOT_PLOTS), or all on one graph, as many as there are rows when they are the rows
-    genes <- if (sp$per_gene) {
-      head(d$genes, MAX_DOT_PLOTS)
-    } else if (sp$gene_axis == "y") {
-      head(d$genes, MAX_DOT_ROWS)
-    } else {
-      d$genes
-    }
-    if (length(genes) < length(d$genes)) {
-      notes <- c(notes, sprintf("Showing the first %d of %d genes.", length(genes), length(d$genes)))
-    }
-    expr <- expr[, seq_along(genes), drop = FALSE]
-
-    # Percent expressing and average expression per group of cells (an x value and a row), for every gene at once
-    gx <- if (is.null(xv)) rep("", length(idx)) else xv
-    gy <- if (is.null(yk)) rep("", length(idx)) else yk
-    key <- paste(gx, gy, sep = "\r")
-    gi <- match(key, unique(key))
-    count <- tabulate(gi)
-    avg <- rowsum(expm1(expr), gi) / count
-    pct <- rowsum(expr * 0 + (expr > 0), gi) / count * 100
-    first <- match(seq_along(count), gi)
-    sm <- do.call(
-      rbind,
-      lapply(seq_along(genes), function(k) {
-        data.frame(gene = genes[[k]], xv = gx[first], yv = gy[first], avg = avg[, k], pct = pct[, k], stringsAsFactors = FALSE)
-      })
-    )
-    graphs <- if (sp$per_gene) as.list(genes) else list(genes)
-    z <- function(v) if (length(v) < 2 || sd(v) == 0) rep(0, length(v)) else as.vector(scale(v))
-    val <- log1p(sm$avg)
-    sm$scaled <- if (sp$scale == "global" && length(graphs) > 1) z(val) else ave(val, sm$gene, FUN = z)
-    sm$scaled <- pmax(pmin(sm$scaled, 2.5), -2.5)
-    list(sm = sm, spec = sp, graphs = graphs, x_levels = x_levels, y_levels = y_levels, notes = notes)
-  })
-
-  # What graph i shows on each axis: its genes, or the values of the column(s) picked
-  dot_axis_levels <- function(dd, i) {
-    list(
-      x = if (dd$spec$gene_axis == "x") dd$graphs[[i]] else dd$x_levels,
-      y = if (dd$spec$gene_axis == "y") dd$graphs[[i]] else dd$y_levels
-    )
-  }
-  # With one gene per graph and the genes on an axis, that axis holds a single dot's worth and the graph title names the gene instead
-  dot_axis_hidden <- function(sp) {
-    list(x = sp$gene_axis == "x" && sp$per_gene, y = sp$gene_axis == "y" && sp$per_gene)
-  }
-  # Room the tilted x labels take below the dots, and how far they reach to the left of the first dot beyond the row labels
-  dot_label_room <- function(lv) as.integer(4 * max(nchar(lv)))
-
-  dot_box_width <- function(size) {
-    dd <- dot_data()
-    lv <- dot_axis_levels(dd, 1)
-    # A single column of dots: the row labels, one dot and the legend
-    if (dd$spec$gene_axis == "x" && dd$spec$per_gene) as.integer(min(size, 190 + 6 * max(nchar(lv$y)))) else size
-  }
-
-  # Like Seurat's DotPlot: dot size is the percent of cells expressing, color the scaled average expression
+  # Like Seurat's DotPlot: dot size is the percent of cells expressing, color the scaled average expression. One chart per Group by
+  # column (rows are its values; the cell labels by default); Split by draws a panel per value of a column, each with its own dots
   dot_plot <- function(i) {
-    dd <- dot_data()
-    sp <- dd$spec
-    genes <- dd$graphs[[i]]
-    sm <- dd$sm[dd$sm$gene %in% genes, , drop = FALSE]
-    lv <- dot_axis_levels(dd, i)
-    sm$px <- factor(if (sp$gene_axis == "x") sm$gene else sm$xv, levels = lv$x)
-    sm$py <- factor(if (sp$gene_axis == "y") sm$gene else sm$yv, levels = lv$y)
-    hide <- dot_axis_hidden(sp)
-    # Graphs that share a scale share its limits (and so their colors mean the same), as the gene panels of the UMAP do
-    limits <- range(if (sp$scale == "global" && length(dd$graphs) > 1) dd$sm$scaled else sm$scaled)
-    if (diff(limits) == 0) limits <- limits + c(-1, 1)
-    p <- ggplot(sm, aes(px, py, size = pct, color = scaled)) +
+    d <- plot_data()
+    shiny::validate(shiny::need(length(d$genes) > 0, "Pick at least one gene, then press Update plots."))
+    grp <- d$cells[[paste0("grp", i)]]
+    lv <- level_order(d$group_cols[[i]], grp)
+    df <- data.frame(
+      cluster = factor(rep(grp, times = length(d$genes)), levels = lv),
+      gene = factor(rep(d$genes, each = nrow(d$cells)), levels = d$genes),
+      value = as.vector(d$expr)
+    )
+    split <- !is.null(d$splits)
+    if (split) {
+      df$spl <- factor(rep(d$cells$spl, times = length(d$genes)), levels = d$splits)
+      stats <- aggregate(value ~ cluster + gene + spl, df, function(v) c(avg = mean(expm1(v)), pct = 100 * mean(v > 0)))
+    } else {
+      stats <- aggregate(value ~ cluster + gene, df, function(v) c(avg = mean(expm1(v)), pct = 100 * mean(v > 0)))
+    }
+    sm <- stats[setdiff(names(stats), "value")]
+    sm$avg <- stats$value[, "avg"]
+    sm$pct <- stats$value[, "pct"]
+    # Scaled per gene across the rows (and panels) drawn, clipped like Seurat
+    sm$scaled <- ave(log1p(sm$avg), sm$gene, FUN = function(v) if (length(v) < 2 || sd(v) == 0) 0 else as.vector(scale(v)))
+    sm$scaled <- pmax(pmin(sm$scaled, 2.5), -2.5)
+    p <- ggplot(sm, aes(gene, cluster, size = pct, color = scaled)) +
       geom_point() +
       scale_size(range = c(0, 8), limits = c(0, 100)) +
-      scale_color_viridis_c(option = "plasma", direction = -1, begin = 0.1, end = 0.9, limits = limits) +
-      labs(
-        x = NULL,
-        y = NULL,
-        size = "% expressed",
-        color = "Avg. expression\n(scaled)",
-        title = if (sp$per_gene) genes[[1]],
-        caption = if (length(dd$notes)) paste(dd$notes, collapse = "\n")
-      ) +
+      scale_color_viridis_c(option = "plasma", direction = -1, begin = 0.1, end = 0.9) +
+      labs(x = NULL, y = NULL, size = "% expressed", color = "Avg. expression\n(scaled)") +
       theme_classic(base_size = 14) +
       theme(
-        axis.text.x = if (hide$x) element_blank() else element_text(angle = 45, hjust = 1),
-        axis.ticks.x = if (hide$x) element_blank() else element_line(),
-        axis.text.y = if (hide$y) element_blank() else element_text(),
-        axis.ticks.y = if (hide$y) element_blank() else element_line(),
+        axis.text.x = element_text(angle = 45, hjust = 1),
         panel.grid.major = element_line(color = "grey92"),
-        plot.caption = element_text(hjust = 0),
-        # The first tilted x label reaches to the left of the first dot, past the row labels: make room so it is not cut off
-        plot.margin = margin(
-          t = 5,
-          r = 5,
-          b = 5,
-          l = if (hide$x) 5 else max(5, min(150, dot_label_room(lv$x) - 6 * if (hide$y) 0 else max(nchar(lv$y))))
-        )
+        # The tilted gene names reach to the left of the first dot, past the row names: make room so the first one is not cut off
+        plot.margin = margin(t = 5, r = 5, b = 5, l = max(nchar(d$genes)))
       )
+    if (split) {
+      # All panels in one row; the headings are tilted 45 degrees like the gene labels. A tilted heading reaches about 0.55 of its length
+      # (about 7 px a character) up and to the right, past its strip, so the strips do not clip and the top margin makes room (the last
+      # heading runs over the legend column, which is empty at the top)
+      room <- split_heading_room(levels(df$spl))
+      p <- p +
+        facet_wrap(~spl, nrow = 1) +
+        theme(
+          strip.background = element_blank(),
+          strip.clip = "off",
+          strip.text = element_text(angle = 45, hjust = 0, vjust = 0),
+          plot.margin = margin(t = room, r = 5, b = 5, l = 2 * max(nchar(d$genes)))
+        )
+    }
+    if (length(d$group_cols) > 1) {
+      p <- p + ggtitle(d$group_cols[[i]])
+    }
     p
   }
 
-  # One output per graph, plot_DotPlot_1 ... plot_DotPlot_<MAX_DOT_PLOTS>; the page only holds as many as there are
-  for (i in seq_len(MAX_DOT_PLOTS)) {
+  # One output per group by column, plot_DotPlot_1 ... plot_DotPlot_<MAX_GROUP_PLOTS>; the page only holds as many as are picked
+  for (i in seq_len(MAX_GROUP_PLOTS)) {
     local({
       i <- i
       id <- paste0("plot_DotPlot_", i)
       height <- function() {
-        tryCatch(
-          {
-            dd <- dot_data()
-            lv <- dot_axis_levels(dd, i)
-            hide <- dot_axis_hidden(dd$spec)
-            x_room <- if (hide$x) 0L else dot_label_room(lv$x)
-            extra <- (if (dd$spec$per_gene) 30L else 0L) + (if (length(dd$notes)) 20L * length(dd$notes) else 0L)
-            as.integer(max(200, 110 + x_room + 28 * length(lv$y) + extra))
-          },
-          error = function(e) 350L
-        )
+        rows <- tryCatch(nlevels(factor(plot_data()$cells[[paste0("grp", i)]])), error = function(e) 10)
+        # Room for the tilted headings above the rows
+        room <- tryCatch(split_heading_room(levels(factor(plot_data()$cells$spl))), error = function(e) 0L)
+        # and for the tilted gene names under them, which are as long as the longest gene name
+        genes <- tryCatch(plot_data()$genes, error = function(e) character())
+        gene_room <- if (length(genes)) as.integer(4 * max(nchar(genes))) else 0L
+        as.integer(max(350, 120 + room + gene_room + 28 * rows))
       }
       output[[id]] <- renderPlot(height = height, alt = chart_alt("DotPlot", i), {
-        req(i <= n_dot_graphs())
+        req(i <= n_heatmaps())
         remember(id, dot_plot(i))
       })
     })
@@ -1921,10 +1650,7 @@ server <- function(input, output, session) {
   # 300 dpi. Registered only for viewers with DOWNLOAD access or above, so no other viewer has a download URL to call.
   if (can_download) {
     plot_height <- function(id) session$clientData[[paste0("output_", id, "_height")]] %||% 600
-    group_ids <- c(
-      as.vector(outer(c("plot_UMAP_", "plot_PCA_", "plot_Heatmap_"), seq_len(MAX_GROUP_PLOTS), paste0)),
-      paste0("plot_DotPlot_", seq_len(MAX_DOT_PLOTS))
-    )
+    group_ids <- as.vector(outer(c("plot_UMAP_", "plot_PCA_", "plot_Heatmap_", "plot_DotPlot_"), seq_len(MAX_GROUP_PLOTS), paste0))
     for (id in c(group_ids, "plot_ViolinPlot", "plot_TissuePlot", "plot_TissueCells")) {
       for (ext in names(DOWNLOAD_FORMATS)) {
         local({
