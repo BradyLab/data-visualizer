@@ -391,7 +391,8 @@ ui <- fluidPage(
       uiOutput("split_picker"),
       uiOutput("label_option"),
       uiOutput("na_cutoff_picker"),
-      uiOutput("violin_options")
+      uiOutput("violin_options"),
+      uiOutput("dot_options")
     ),
     fluidRow(
       column(12, actionButton("generate", "Update plots", class = "btn-primary")),
@@ -668,7 +669,7 @@ server <- function(input, output, session) {
           choices = NULL,
           multiple = TRUE,
           width = "100%",
-          options = list(placeholder = "All columns", plugins = list("remove_button", "clear_button"))
+          options = list(placeholder = "All columns", plugins = list("drag_drop", "remove_button", "clear_button"))
         )
       ),
       conditionalPanel(
@@ -679,7 +680,7 @@ server <- function(input, output, session) {
           choices = NULL,
           multiple = TRUE,
           width = "100%",
-          options = list(placeholder = "All rows", plugins = list("remove_button", "clear_button"))
+          options = list(placeholder = "All rows", plugins = list("drag_drop", "remove_button", "clear_button"))
         )
       ),
       conditionalPanel(
@@ -740,11 +741,11 @@ server <- function(input, output, session) {
     if (ax$x != GENE_AXIS) offer("dot_filter_x", ax$x)
   })
 
-# Label clusters writes the group names on the cells (UMAP, PCA) or the outlines (tissue plot), so only those plots have it
+# Label clusters writes the group names on the cells, so only the UMAP and PCA have it
   output$label_option <- renderUI({
     conditionalPanel(
-      plot_condition(c("UMAP", "PCA", "TissuePlot")),
-      div(class = "accent", style = "margin-top: 25px", checkboxInput("label", "Label clusters (UMAP, PCA, Tissue)", value = TRUE))
+      plot_condition(c("UMAP", "PCA")),
+      div(class = "accent", style = "margin-top: 25px", checkboxInput("label", "Label clusters (UMAP, PCA)", value = TRUE))
     )
   })
 
@@ -1045,7 +1046,7 @@ server <- function(input, output, session) {
     group <- intersect(selection()$group_by, names(group_counts()))
     if (length(group) == 0) label_col() else head(group, MAX_GROUP_PLOTS)
   })
-  # The heatmap and dot plot need genes, so unlike the UMAP and PCA they are drawn once per group by column even when genes are picked
+  # The heatmap needs genes, so unlike the UMAP and PCA it is drawn once per group by column even when genes are picked
   n_heatmaps <- reactive(if (!has_clusters()) 1 else length(group_cols()))
   # Genes color the cells by expression, so group by does not apply and one chart is enough
   n_group_plots <- reactive(if (!has_clusters() || length(selection()$genes) > 0) 1 else length(group_cols()))
@@ -1083,6 +1084,9 @@ server <- function(input, output, session) {
     }
     if (!is.null(split)) {
       cells$spl <- as.character(cells$spl)
+    }
+    for (k in seq_along(dcols)) {
+      cells[[paste0("dot", k)]] <- as.character(cells[[paste0("dot", k)]])
     }
     selected <- if (length(sel$cell_types)) cells$cluster %in% sel$cell_types else rep(TRUE, nrow(cells))
     keep <- selected
@@ -1168,6 +1172,7 @@ server <- function(input, output, session) {
       DotPlot = {
         dd <- dot_data()
         sp <- dd$spec
+        gi <- if (dot_shared()) unlist(dd$graphs) else dd$graphs[[i]]
         axis_text <- function(is_gene, cols, lv) {
           if (is_gene) sprintf("genes (%s)", list_text(gi)) else sprintf("%s (%s)", paste(cols, collapse = " and "), list_text(lv))
         }
@@ -1175,6 +1180,7 @@ server <- function(input, output, session) {
           "Dot plot with %s on the x axis and %s on the y axis. Dot size is the percent of cells expressing the gene, color is the scaled average expression.%s",
           axis_text(sp$gene_axis == "x", sp$x, dd$x_levels),
           axis_text(sp$gene_axis == "y", sp$y, dd$y_levels),
+          if (!sp$per_gene) "" else if (dot_shared()) sprintf(" One graph per gene (%s), sharing one color scale.", list_text(gi)) else sprintf(" This graph is for the gene %s.", gi)
         )
       },
       Heatmap = sprintf(
@@ -1470,9 +1476,12 @@ server <- function(input, output, session) {
   })
   n_dot_graphs <- reactive({
     genes <- length(selection()$genes)
-    if (genes == 0 || !dot_spec()$per_gene ) 1 else min(genes, MAX_DOT_PLOTS)
+    if (genes == 0 || !dot_spec()$per_gene || dot_shared()) 1 else min(genes, MAX_DOT_PLOTS)
   })
-  
+  # Graphs that share a color scale are drawn as one chart with one legend (as the gene panels of the UMAP are), so the shared scale
+  # reads as one: one gene per graph, more than one graph, and the shared scale picked
+  dot_shared <- reactive(dot_spec()$per_gene && dot_spec()$scale == "global" && length(selection()$genes) > 1)
+
   # The numbers behind the dot plot: per gene, x value and row, the percent of cells expressing and the average expression (and its z-score,
   # scaled per gene across the dots of its graph, or across all dots of all graphs when the graphs share one scale, clipped like Seurat).
   # The row and column filters come first, so the scale is relative to what is shown; combinations without cells have no row.
@@ -1621,16 +1630,16 @@ server <- function(input, output, session) {
   }
   # One graph, or, with a shared color scale, all of them in one chart with one legend
   dot_plot <- function(i, id) {
-    
+    if (!dot_shared()) {
       return(dot_panel(i))
-    
+    }
     dd <- dot_data()
     wrap_plots(lapply(seq_along(dd$graphs), dot_panel, caption = FALSE), ncol = dot_ncol(dd, id), guides = "collect") +
       plot_annotation(caption = if (length(dd$notes)) paste(dd$notes, collapse = "\n"), theme = theme(plot.caption = element_text(hjust = 0)))
   }
 
-  # One output per group by column, plot_DotPlot_1 ... plot_DotPlot_<MAX_GROUP_PLOTS>; the page only holds as many as are picked
-  for (i in seq_len(MAX_GROUP_PLOTS)) {
+  # One output per graph, plot_DotPlot_1 ... plot_DotPlot_<MAX_DOT_PLOTS>; the page only holds as many as there are
+  for (i in seq_len(MAX_DOT_PLOTS)) {
     local({
       i <- i
       id <- paste0("plot_DotPlot_", i)
@@ -1644,7 +1653,7 @@ server <- function(input, output, session) {
             extra <- (if (dd$spec$per_gene) 30L else 0L) + (if (length(dd$notes)) 20L * length(dd$notes) else 0L)
             panel <- 110 + x_room + 28 * length(lv$y) + extra
             # The graphs of a shared scale are one chart, in rows of dot_ncol graphs
-            panel <- panel * ceiling(length(dd$graphs) / dot_ncol(dd, id))
+            if (dot_shared()) panel <- panel * ceiling(length(dd$graphs) / dot_ncol(dd, id))
             # The legends (color bar and sizes) need about 380 px, so a graph of a few rows is not shorter than that
             as.integer(max(380, panel))
           },
