@@ -564,7 +564,17 @@ server <- function(input, output, session) {
       y <- setdiff(y, x)
       if (length(y) == 0) y <- setdiff(c(label_col(), cols), x)[[1]]
     }
-    list(x = x, y = y, gene_axis = if (x == GENE_AXIS) "x" else if (identical(y, GENE_AXIS)) "y" else "none")
+    list(
+      x = x,
+      y = y,
+      gene_axis = if (x == GENE_AXIS) {
+        "x"
+      } else if (identical(y, GENE_AXIS)) {
+        "y"
+      } else {
+        "none"
+      }
+    )
   }
   # One label per combination of the values in the columns `cols` (vals: a vector per column, the same length), joined by DOT_JOIN
   dot_keys <- function(vals) if (length(vals) == 1) as.character(vals[[1]]) else do.call(paste, c(unname(vals), sep = DOT_JOIN))
@@ -756,11 +766,13 @@ server <- function(input, output, session) {
       lv <- dot_key_levels(cols, lapply(df, as.character))
       updateSelectizeInput(session, id, choices = lv, selected = intersect(isolate(input[[id]]), lv), server = TRUE)
     }
-    if (ax$gene_axis != "y") offer("dot_filter_y", ax$y)
+    if (ax$gene_axis != "y") {
+      offer("dot_filter_y", ax$y)
+    }
     if (ax$x != GENE_AXIS) offer("dot_filter_x", ax$x)
   })
 
-# Label clusters writes the group names on the cells, so only the UMAP and PCA have it
+  # Label clusters writes the group names on the cells, so only the UMAP and PCA have it
   output$label_option <- renderUI({
     conditionalPanel(
       plot_condition(c("UMAP", "PCA")),
@@ -892,12 +904,20 @@ server <- function(input, output, session) {
     groups <- list()
     for (k in gene_group_ids()) {
       genes <- parse_gene_list(input[[paste0("group_genes_", k)]] %||% "", known)$genes
-      if (length(genes) == 0) next
+      if (length(genes) == 0) {
+        next
+      }
       name <- trimws(input[[paste0("group_name_", k)]] %||% "")
       groups[[length(groups) + 1]] <- list(name = if (nzchar(name)) name else sprintf("Group %d", length(groups) + 1), genes = genes)
     }
-    labels <- make.unique(vapply(groups, function(g) sprintf("Group: %s (%d gene%s)", g$name, length(g$genes), if (length(g$genes) == 1) "" else "s"), ""))
-    for (j in seq_along(groups)) groups[[j]]$label <- labels[[j]]
+    labels <- make.unique(vapply(
+      groups,
+      function(g) sprintf("Group: %s (%d gene%s)", g$name, length(g$genes), if (length(g$genes) == 1) "" else "s"),
+      ""
+    ))
+    for (j in seq_along(groups)) {
+      groups[[j]]$label <- labels[[j]]
+    }
     groups
   }
 
@@ -1293,7 +1313,13 @@ server <- function(input, output, session) {
           "Dot plot with %s on the x axis and %s on the y axis. Dot size is the percent of cells expressing the gene, color is the scaled average expression.%s",
           axis_text(sp$gene_axis == "x", sp$x, dd$x_levels),
           axis_text(sp$gene_axis == "y", sp$y, dd$y_levels),
-          if (!sp$per_gene) "" else if (dot_shared()) sprintf(" One graph per gene (%s), sharing one color scale.", list_text(gi)) else sprintf(" This graph is for the gene %s.", gi)
+          if (!sp$per_gene) {
+            ""
+          } else if (dot_shared()) {
+            sprintf(" One graph per gene (%s), sharing one color scale.", list_text(gi))
+          } else {
+            sprintf(" This graph is for the gene %s.", gi)
+          }
         )
       },
       Heatmap = sprintf(
@@ -1612,13 +1638,19 @@ server <- function(input, output, session) {
     ylist <- if (!identical(sp$y, GENE_AXIS)) lapply(seq_along(sp$y), function(k) cells[[paste0("dot", x_at + k)]])
     yk <- if (!is.null(ylist)) dot_keys(ylist)
     keep <- rep(TRUE, n)
-    if (!is.null(yk) && length(sel$dot_filter_y)) keep <- keep & yk %in% sel$dot_filter_y
-    if (!is.null(xv) && length(sel$dot_filter_x)) keep <- keep & xv %in% sel$dot_filter_x
+    if (!is.null(yk) && length(sel$dot_filter_y)) {
+      keep <- keep & yk %in% sel$dot_filter_y
+    }
+    if (!is.null(xv) && length(sel$dot_filter_x)) {
+      keep <- keep & xv %in% sel$dot_filter_x
+    }
     shiny::validate(shiny::need(any(keep), "No cells match the row and column filters"))
     notes <- character()
     y_levels <- if (!is.null(yk)) dot_key_levels(sp$y, lapply(ylist, `[`, keep))
     # With a row filter the rows are drawn in the order they are listed in it (drag the entries to reorder), before the cap below
-    if (!is.null(y_levels) && length(sel$dot_filter_y)) y_levels <- intersect(sel$dot_filter_y, y_levels)
+    if (!is.null(y_levels) && length(sel$dot_filter_y)) {
+      y_levels <- intersect(sel$dot_filter_y, y_levels)
+    }
     if (length(y_levels) > MAX_DOT_ROWS) {
       notes <- c(notes, sprintf("Showing the first %d of %d rows; use the row filter to pick others.", MAX_DOT_ROWS, length(y_levels)))
       y_levels <- head(y_levels, MAX_DOT_ROWS)
@@ -1629,7 +1661,9 @@ server <- function(input, output, session) {
     yk <- yk[idx]
     expr <- d$expr[idx, , drop = FALSE]
     x_levels <- if (!is.null(xv)) level_order(sp$x, xv)
-    if (!is.null(x_levels) && length(sel$dot_filter_x)) x_levels <- intersect(sel$dot_filter_x, x_levels)
+    if (!is.null(x_levels) && length(sel$dot_filter_x)) {
+      x_levels <- intersect(sel$dot_filter_x, x_levels)
+    }
 
     # The genes drawn: a graph each (up to MAX_DOT_PLOTS), or all on one graph, as many as there are rows when they are the rows
     genes <- if (sp$per_gene) {
@@ -1701,7 +1735,9 @@ server <- function(input, output, session) {
     # Graphs that share a scale share its limits (and so their colors mean the same), as the gene panels of the UMAP do
     shared <- sp$scale == "global" && length(dd$graphs) > 1
     limits <- range(if (shared) dd$sm$scaled else sm$scaled)
-    if (diff(limits) == 0) limits <- limits + c(-1, 1)
+    if (diff(limits) == 0) {
+      limits <- limits + c(-1, 1)
+    }
     p <- ggplot(sm, aes(px, py, size = pct, color = scaled)) +
       geom_point() +
       scale_size(range = c(0, 8), limits = c(0, 100)) +
@@ -1768,7 +1804,9 @@ server <- function(input, output, session) {
             extra <- (if (dd$spec$per_gene) 30L else 0L) + (if (length(dd$notes)) 20L * length(dd$notes) else 0L)
             panel <- 110 + x_room + 28 * length(lv$y) + extra
             # The graphs of a shared scale are one chart, in rows of dot_ncol graphs
-            if (dot_shared()) panel <- panel * ceiling(length(dd$graphs) / dot_ncol(dd, id))
+            if (dot_shared()) {
+              panel <- panel * ceiling(length(dd$graphs) / dot_ncol(dd, id))
+            }
             # The legends (color bar and sizes) need about 380 px, so a graph of a few rows is not shorter than that
             as.integer(max(380, panel))
           },
