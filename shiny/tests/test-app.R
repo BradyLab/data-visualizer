@@ -336,5 +336,23 @@ test("the statements work on a real DuckDB connection, and a query still runs un
   DBI::dbDisconnect(con, shutdown = TRUE)
 })
 
+test("parse_gene_list splits pasted text, matches names ignoring case and reports the ones the dataset lacks", {
+  known <- c("Isg15", "Mx1", "Stat1", "Irf7")
+  r <- app$parse_gene_list("isg15, MX1;stat1\nnope  Isg15", known)
+  expect_equal(r$genes, c("Isg15", "Mx1", "Stat1"))
+  expect_equal(r$missing, "nope")
+  expect_equal(app$parse_gene_list("", known)$genes, character())
+})
+
+test("group_scores is the sum of the genes' expression per cell, one column per group", {
+  expr <- cbind(a = c(0, 2, 4), b = c(2, 2, 0), c = c(1, 1, 1))
+  s <- app$group_scores(expr, list(G1 = c("a", "b"), G2 = "c", G3 = c("a", "b", "c")))
+  expect_equal(colnames(s), c("G1", "G2", "G3"))
+  expect_equal(s[, "G1"], c(2, 4, 4))
+  expect_equal(s[, "G2"], c(1, 1, 1))
+  expect_equal(unname(s[, "G3"]), c(3, 5, 5))
+  expect_equal(dim(app$group_scores(expr[1, , drop = FALSE], list(G1 = "a"))), c(1L, 1L))
+})
+
 unlink(work, recursive = TRUE)
 finish()
