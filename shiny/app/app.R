@@ -359,7 +359,22 @@ ui <- fluidPage(
     fluidRow(
       column(3, uiOutput("plot_picker")),
       column(3, uiOutput("gene_picker")),
-      column(3, uiOutput("cell_type_picker"))
+      column(3, uiOutput("cell_type_picker")),
+      column(
+        3,
+        div(
+          class = "accent",
+          numericInput(
+            "chart_size",
+            "Chart width (px, 300 to 1200)",
+            value = 600,
+            min = MIN_CHART_WIDTH,
+            max = MAX_CHART_WIDTH,
+            step = 50,
+            width = "100%"
+          )
+        )
+      )
     ),
     # Chart options, in the same four columns as the pickers above; the button applies everything
     # A flex row rather than grid columns, so the controls that are hidden (group by and split by without a UMAP or PCA) free their space
@@ -367,19 +382,7 @@ ui <- fluidPage(
       class = "options-row",
       uiOutput("group_picker"),
       uiOutput("split_picker"),
-      div(
-        class = "accent",
-        numericInput(
-          "chart_size",
-          "Chart width (px, 300 to 1200)",
-          value = 600,
-          min = MIN_CHART_WIDTH,
-          max = MAX_CHART_WIDTH,
-          step = 50,
-          width = "100%"
-        )
-      ),
-      div(class = "accent", style = "margin-top: 25px", checkboxInput("label", "Label clusters", value = TRUE)),
+      uiOutput("label_option"),
       uiOutput("na_cutoff_picker"),
       uiOutput("violin_options")
     ),
@@ -586,6 +589,13 @@ server <- function(input, output, session) {
         width = "100%",
         options = list(plugins = list("clear_button"))
       )
+    )
+  })
+# Label clusters writes the group names on the cells, so only the UMAP and PCA have it
+  output$label_option <- renderUI({
+    conditionalPanel(
+      plot_condition(c("UMAP", "PCA", "TissuePlot")),
+      div(class = "accent", style = "margin-top: 25px", checkboxInput("label", "Label clusters (UMAP, PCA, Tissue)", value = TRUE))
     )
   })
 
