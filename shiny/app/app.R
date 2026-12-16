@@ -1374,15 +1374,8 @@ server <- function(input, output, session) {
   # The groups the cells are colored by in group by chart i (one per group and split value when split), with each cell's group
   group_levels <- function(d, i) {
     grp <- d$cells[[paste0("grp", i)]]
-    lv <- level_order(d$group_cols[[i]], grp)
-    if (!is.null(d$splits)) {
-      # Each group in each panel is its own color and label (B_CTRL, B_STIM). Ordered by panel first, then group, so all of one panel's
-      # groups take the first stretch of the palette and the next panel's the following one
-      lv <- as.vector(outer(lv, d$splits, paste, sep = "_"))
-      grp <- paste(grp, d$cells$spl, sep = "_")
-      lv <- lv[lv %in% grp]
-    }
-    list(grp = grp, lv = lv)
+    # One color and one legend entry per group, the same in every split panel
+    list(grp = grp, lv = level_order(d$group_cols[[i]], grp))
   }
 
   # Where the legend of a chart colored by group goes: on the right while its keys fit in one column next to the chart, else below the
