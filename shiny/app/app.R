@@ -499,7 +499,9 @@ server <- function(input, output, session) {
     }
   }
   display_names <- function(genes) {
-    if (length(genes) == 0) return(character())
+    if (length(genes) == 0) {
+      return(character())
+    }
     if (is.null(gene_display)) as.character(genes) else unname(ifelse(is.na(gene_display[genes]), genes, gene_display[genes]))
   }
 
@@ -1273,7 +1275,9 @@ server <- function(input, output, session) {
     expr <- if (length(sel$genes) > 0) full[, sel$genes, drop = FALSE] else NULL
     # The single genes go by their display names from here on (made unique should two genes share one)
     gene_ids <- sel$genes
-    if (length(gene_ids) > 0) colnames(expr) <- make.unique(display_names(gene_ids))
+    if (length(gene_ids) > 0) {
+      colnames(expr) <- make.unique(display_names(gene_ids))
+    }
     # Every plot draws the same items: each group's mean and median scores first, then the single genes, as if they were genes
     scores <- if (length(group_genes)) group_scores(full, setNames(group_genes, vapply(sel$gene_groups, `[[`, "", "label")))
     if (length(group_genes) > 0) {
@@ -1550,7 +1554,9 @@ server <- function(input, output, session) {
   item_names <- function() {
     groups <- vapply(selection()$gene_groups, `[[`, "", "label")
     # paste0 would give ", mean" for no groups at all
-    if (length(groups) > 0) groups <- as.vector(rbind(paste0(groups, ", mean"), paste0(groups, ", median")))
+    if (length(groups) > 0) {
+      groups <- as.vector(rbind(paste0(groups, ", mean"), paste0(groups, ", median")))
+    }
     c(groups, make.unique(display_names(selection()$genes)))
   }
   n_items <- function() length(item_names())
@@ -1560,7 +1566,9 @@ server <- function(input, output, session) {
   scatter_base_height <- function(id) {
     sel <- selection()
     splits <- if (isTRUE(sel$split_by %in% names(group_counts()))) group_counts()[[sel$split_by]] else 0
-    if (splits > 0 && length(sel$split_order)) splits <- min(splits, length(sel$split_order))
+    if (splits > 0 && length(sel$split_order)) {
+      splits <- min(splits, length(sel$split_order))
+    }
     genes <- n_items() > 0
     # With genes the reference (colored by group) is one more panel: a row above the gene rows when split, else the first of the grid
     if (splits > 0 && genes) {
