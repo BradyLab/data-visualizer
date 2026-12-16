@@ -486,6 +486,22 @@ server <- function(input, output, session) {
     dbGetQuery(con, sprintf("SELECT gene FROM read_parquet(%s) ORDER BY is_variable DESC, gene_idx", dbQuoteString(con, genes_file)))$gene
   })
 
+  # What to show for each gene: the genes file's display_name column when it has one (and the row has a value), else the gene itself.
+  # Genes stay identified by their gene name everywhere else; only the picker and the plots' labels use these
+  gene_display <- if (has_genes) {
+    cols <- dbGetQuery(con, sprintf("SELECT * FROM read_parquet(%s) LIMIT 0", dbQuoteString(con, genes_file)))
+    if ("display_name" %in% names(cols)) {
+      g <- dbGetQuery(con, sprintf("SELECT gene, display_name FROM read_parquet(%s)", dbQuoteString(con, genes_file)))
+      shown <- as.character(g$display_name)
+      shown[is.na(shown) | !nzchar(trimws(shown))] <- g$gene[is.na(shown) | !nzchar(trimws(shown))]
+      setNames(shown, g$gene)
+    }
+  }
+  display_names <- function(genes) {
+    if (length(genes) == 0) return(character())
+    if (is.null(gene_display)) as.character(genes) else unname(ifelse(is.na(gene_display[genes]), genes, gene_display[genes]))
+  }
+
   # Expression of the genes for every cell as a cells x genes matrix (0 where the sparse file has no entry), in cells.parquet row order
   expression_matrix <- function(genes, n_cells) {
     found <- dbGetQuery(
@@ -843,7 +859,8 @@ server <- function(input, output, session) {
   })
   observe({
     req(has_genes)
-    updateSelectizeInput(session, "gene", choices = gene_names(), server = TRUE)
+    genes <- gene_names()
+    updateSelectizeInput(session, "gene", choices = setNames(genes, display_names(genes)), server = TRUE)
   })
 
   # ---- gene groups (UMAP, PCA): a name and pasted genes each, added and removed with buttons ----------------------------------------
@@ -1225,6 +1242,9 @@ server <- function(input, output, session) {
     all_genes <- unique(c(sel$genes, unlist(group_genes)))
     full <- if (length(all_genes) > 0) expression_matrix(all_genes, nrow(cells))[keep, , drop = FALSE] else NULL
     expr <- if (length(sel$genes) > 0) full[, sel$genes, drop = FALSE] else NULL
+    # The single genes go by their display names from here on (made unique should two genes share one)
+    gene_ids <- sel$genes
+    if (length(gene_ids) > 0) colnames(expr) <- make.unique(display_names(gene_ids))
     # Every plot draws the same items: each group's mean and median scores first, then the single genes, as if they were genes
     scores <- if (length(group_genes)) group_scores(full, setNames(group_genes, vapply(sel$gene_groups, `[[`, "", "label")))
     if (length(group_genes) > 0) {
@@ -1242,6 +1262,7 @@ server <- function(input, output, session) {
       cells = cells,
       expr = expr,
       genes = colnames(expr),
+      gene_ids = c(rep(NA_character_, if (is.null(scores)) 0L else ncol(scores)), gene_ids),
       gene_groups = sel$gene_groups,
       n_group_items = if (is.null(scores)) 0L else ncol(scores),
       clusters = level_order(label_col(), cells$cluster),
@@ -1491,7 +1512,7 @@ server <- function(input, output, session) {
     groups <- vapply(selection()$gene_groups, `[[`, "", "label")
     # paste0 would give ", mean" for no groups at all
     if (length(groups) > 0) groups <- as.vector(rbind(paste0(groups, ", mean"), paste0(groups, ", median")))
-    c(groups, selection()$genes)
+    c(groups, make.unique(display_names(selection()$genes)))
   }
   n_items <- function() length(item_names())
   n_genes <- function() max(1, n_items())
@@ -2042,7 +2063,7 @@ server <- function(input, output, session) {
       idx <- idx[keep]
     }
     # The group scores (the first columns) are not in scale.data: they are scaled across the drawn cells, like a gene it does not hold
-    z <- if (has_scaled) scaled_matrix(d$genes, d$n_total)[idx, , drop = FALSE] else matrix(NA_real_, nrow(expr), ncol(expr))
+    z <- if (has_scaled) scaled_matrix(d$gene_ids, d$n_total)[idx, , drop = FALSE] else matrix(NA_real_, nrow(expr), ncol(expr))
     scores <- seq_len(d$n_group_items)
     missing <- which(colSums(!is.na(z)) == 0)
     for (j in missing) {
