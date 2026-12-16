@@ -421,6 +421,7 @@ ui <- fluidPage(
       class = "options-row",
       uiOutput("group_picker"),
       uiOutput("split_picker"),
+      uiOutput("split_order_picker"),
       uiOutput("label_option"),
       uiOutput("na_cutoff_picker"),
       uiOutput("violin_options"),
@@ -683,6 +684,32 @@ server <- function(input, output, session) {
         options = list(plugins = list("clear_button"))
       )
     )
+  })
+
+  # Which values of the split by column get a panel, and in what order (drag the entries); empty is all of them in the object's order.
+  # Like the dot plot's row and column filters, the values are offered as soon as a column is picked and only applied at Update plots.
+  output$split_order_picker <- renderUI({
+    if (length(group_choices()) == 0) {
+      return(NULL)
+    }
+    conditionalPanel(
+      sprintf("(%s) && input.split_by", plot_condition(c("UMAP", "PCA", "ViolinPlot"))),
+      selectizeInput(
+        "split_order",
+        "Show only these split values, in this order (UMAP, PCA, Violin)",
+        choices = NULL,
+        multiple = TRUE,
+        width = "100%",
+        options = list(placeholder = "All values", plugins = list("drag_drop", "remove_button", "clear_button"))
+      )
+    )
+  })
+  observe({
+    split <- input$split_by %||% ""
+    req(has_clusters(), nzchar(split), split %in% names(group_counts()))
+    v <- dbGetQuery(con, cells_sql(paste("DISTINCT", dbQuoteIdentifier(con, split), "AS v")))$v
+    lv <- level_order(split, v[!is.na(v)])
+    updateSelectizeInput(session, "split_order", choices = lv, selected = intersect(isolate(input$split_order), lv), server = TRUE)
   })
 
   # The dot plot's own options in place of group by and split by: what goes on each axis (a metadata column, or the genes), whether each
@@ -977,9 +1004,11 @@ server <- function(input, output, session) {
         genes = if (has_genes) input$gene else character(),
         gene_groups = read_gene_groups(),
         cell_types = input$cell_types,
-        label = isTRUE(input$label),
+        # The checkbox is rendered by renderUI, so on the first draw it does not exist yet (NULL): that counts as its default, on
+        label = isTRUE(input$label %||% TRUE),
         group_by = input$group_by,
         split_by = input$split_by %||% "",
+        split_order = input$split_order,
         dot_x = input$dot_x,
         dot_y = input$dot_y,
         dot_per_gene = isTRUE(input$dot_per_gene),
@@ -1268,10 +1297,14 @@ server <- function(input, output, session) {
       clusters = level_order(label_col(), cells$cluster),
       label = sel$label,
       group_cols = group,
-      splits = if (!is.null(split)) level_order(split, cells$spl),
-      scatter_splits = if (!is.null(split)) level_order(split, c(cells$spl, background$spl))
+      splits = if (!is.null(split)) pick_splits(sel$split_order, level_order(split, cells$spl)),
+      scatter_splits = if (!is.null(split)) pick_splits(sel$split_order, level_order(split, c(cells$spl, background$spl)))
     )
   })
+
+  # The split values to draw: the ones picked in the split order control, in its order, or all of them (in the object's order) when none is
+  # picked. A picked value no cell has is left out.
+  pick_splits <- function(picked, all) if (length(picked)) intersect(picked, all) else all
 
   # One row per cell and gene, for the plots that need expression; asks for genes when none were picked
   long_expression <- function(d) {
@@ -1283,6 +1316,7 @@ server <- function(input, output, session) {
     )
     if (!is.null(d$splits)) {
       df$spl <- factor(rep(d$cells$spl, times = length(d$genes)), levels = d$splits)
+      df <- df[!is.na(df$spl), , drop = FALSE] # cells of the split values that were not picked
     }
     df
   }
@@ -1433,6 +1467,7 @@ server <- function(input, output, session) {
       )
       if (split) {
         df$spl <- factor(rep(shown_cells$spl, times = n), levels = d$scatter_splits)
+        df <- df[!is.na(df$spl), , drop = FALSE] # cells of the split values that were not picked
       }
       df <- df[order(!is.na(df$color), df$color), ]
     } else {
@@ -1440,7 +1475,10 @@ server <- function(input, output, session) {
       grp <- gl$grp
       lv <- gl$lv
       df <- data.frame(x = d$cells[[x]], y = d$cells[[y]], color = factor(grp, levels = lv))
-      if (split) df$spl <- factor(d$cells$spl, levels = d$scatter_splits)
+      if (split) {
+        df$spl <- factor(d$cells$spl, levels = d$scatter_splits)
+        df <- df[!is.na(df$spl), , drop = FALSE]
+      }
     }
     p <- ggplot(df, aes(x, y, color = color))
     scatter_layer <- function(...) if (nrow(df) > 1e5) geom_scattermore(pointsize = 2, ...) else geom_point(size = 1, ...)
@@ -1449,6 +1487,7 @@ server <- function(input, output, session) {
       bg <- data.frame(x = d$background[[x]], y = d$background[[y]])
       if (split) {
         bg$spl <- factor(d$background$spl, levels = d$scatter_splits)
+        bg <- bg[!is.na(bg$spl), , drop = FALSE]
       }
       p <- p + scatter_layer(data = bg, mapping = aes(x, y), color = "lightgrey", inherit.aes = FALSE)
     }
@@ -1521,6 +1560,7 @@ server <- function(input, output, session) {
   scatter_base_height <- function(id) {
     sel <- selection()
     splits <- if (isTRUE(sel$split_by %in% names(group_counts()))) group_counts()[[sel$split_by]] else 0
+    if (splits > 0 && length(sel$split_order)) splits <- min(splits, length(sel$split_order))
     genes <- n_items() > 0
     # With genes the reference (colored by group) is one more panel: a row above the gene rows when split, else the first of the grid
     if (splits > 0 && genes) {
