@@ -255,11 +255,24 @@ parse_gene_list <- function(text, known) {
   list(genes = unique(known[hit[!is.na(hit)]]), missing = words[is.na(hit)])
 }
 
-# A group's score for every cell: the sum of the log-normalized expression of its genes (so it grows with the number of genes in the group).
-# expr is a cells x genes matrix with the genes as column names, groups a list of gene vectors; returns a cells x groups matrix
+# A group's scores for every cell: the mean and the median of the log-normalized expression of its genes, both on the scale of a single
+# gene. expr is a cells x genes matrix with the genes as column names, groups a named list of gene vectors; returns a cells x (2 x groups)
+# matrix with each group's mean then its median ("<name>, mean", "<name>, median")
 group_scores <- function(expr, groups) {
-  scores <- vapply(groups, function(g) rowSums(expr[, g, drop = FALSE]), numeric(nrow(expr)))
-  matrix(scores, nrow = nrow(expr), dimnames = list(NULL, names(groups)))
+  cols <- list()
+  for (name in names(groups)) {
+    m <- expr[, groups[[name]], drop = FALSE]
+    cols[[paste0(name, ", mean")]] <- rowMeans(m)
+    cols[[paste0(name, ", median")]] <- if (ncol(m) == 1) m[, 1] else apply(m, 1, median)
+  }
+  matrix(unlist(cols), nrow = nrow(expr), dimnames = list(NULL, names(cols)))
+}
+
+# Columns of the UMAP and PCA chart's grid: about square, and odd when groups are drawn, so that after the reference panel each group's
+# mean and median panels stay side by side on one row
+scatter_ncol <- function(panels, groups = FALSE) {
+  n <- ceiling(sqrt(panels))
+  if (groups && n %% 2 == 0) n + 1L else n
 }
 
 # Columns of cells.parquet that are not metadata to color by
@@ -309,8 +322,8 @@ HELP_URL <- Sys.getenv(
 
 # What each plot is, shown by the (?) under it
 PLOT_HELP <- c(
-  UMAP = "UMAP: a 2D map of the cells, where cells with similar expression sit close together. The axes (umap_1, umap_2) are coordinates in that map: they have no units, only distances between nearby cells mean something, and the far-apart positions of groups do not. Cells are colored by group; with genes picked, a panel per gene colors the cells by expression (darker is higher; the log-normalized expression, the same scale as the violin plot) next to the same map colored by group. A gene group (Add group, then paste its genes) gets a panel too, colored by the summed log-normalized expression of its genes, on the same scale as the genes, to show how active a pathway is rather than one gene.",
-  PCA = "PCA: the cells on the first two principal components (pca_1, pca_2), the two directions in which their expression varies most; pca_1 captures the most variation. The axes have no units, and a cell's position is a weighted combination of the expression of many genes. Cells are colored by group; with genes picked, a panel per gene colors the cells by expression (darker is higher; the log-normalized expression, the same scale as the violin plot) next to the same map colored by group. A gene group (Add group, then paste its genes) gets a panel too, colored by the summed log-normalized expression of its genes, on the same scale as the genes, to show how active a pathway is rather than one gene.",
+  UMAP = "UMAP: a 2D map of the cells, where cells with similar expression sit close together. The axes (umap_1, umap_2) are coordinates in that map: they have no units, only distances between nearby cells mean something, and the far-apart positions of groups do not. Cells are colored by group; with genes picked, a panel per gene colors the cells by expression (darker is higher; the log-normalized expression, the same scale as the violin plot) next to the same map colored by group. A gene group (Add group, then paste its genes) gets a panel too, as a pair of panels (the mean and the median log-normalized expression of its genes) on the same scale as the genes, to show how active a pathway is rather than one gene.",
+  PCA = "PCA: the cells on the first two principal components (pca_1, pca_2), the two directions in which their expression varies most; pca_1 captures the most variation. The axes have no units, and a cell's position is a weighted combination of the expression of many genes. Cells are colored by group; with genes picked, a panel per gene colors the cells by expression (darker is higher; the log-normalized expression, the same scale as the violin plot) next to the same map colored by group. A gene group (Add group, then paste its genes) gets a panel too, as a pair of panels (the mean and the median log-normalized expression of its genes) on the same scale as the genes, to show how active a pathway is rather than one gene.",
   ViolinPlot = "Violin plot: the distribution of a gene's expression in each cluster. The x axis is the cluster and the y axis is the expression, the log-normalized value of each cell (the log of its counts for the gene as a share of all its counts, so cells with different sequencing depth compare; zero means the gene was not detected). A wider violin means more cells at that expression level, and every violin is scaled to the same maximum width.",
   DotPlot = "Dot plot: a dot per gene (x axis) and cluster (y axis). Its size is the percent of the cluster's cells that express the gene (expression above zero). Its color is the average expression in the cluster (the mean of the cells' normalized counts, on a log scale) scaled for each gene across the clusters shown: 0 is the gene's average over those clusters, positive is higher, negative is lower, in standard deviations, limited to between -2.5 and 2.5. Colors compare clusters for one gene, not different genes.",
   Heatmap = "Heatmap: a row per gene and a column per cell, grouped by the column picked in Group by (the colored bar above shows the groups). Colors show the scaled expression of the gene in the cell: the log-normalized expression centered on the gene's average and divided by its standard deviation (Seurat's ScaleData, as stored in the object, the same values as DoHeatmap), so 0 is average, positive is above and negative is below. Colors compare cells for one gene, not different genes. Above a set number of cells a random sample is drawn.",
@@ -400,7 +413,7 @@ ui <- fluidPage(
         )
       )
     ),
-    # Gene groups: each scores the summed expression of its genes and gets a panel like a gene (UMAP and PCA only)
+    # Gene groups: each scores the mean and the median expression of its genes and gets a pair of panels (UMAP and PCA only)
     uiOutput("gene_group_section"),
     # Chart options, in the same four columns as the pickers above; the button applies everything
     # A flex row rather than grid columns, so the controls that are hidden (group by and split by without a UMAP or PCA) free their space
@@ -842,7 +855,7 @@ server <- function(input, output, session) {
       plot_condition(c("UMAP", "PCA")),
       div(
         class = "accent",
-        tags$label("Gene groups (UMAP, PCA): the summed expression of the genes in a group, one panel per group"),
+        tags$label("Gene groups (UMAP, PCA): the mean and median expression of the genes in a group, a pair of panels per group"),
         div(id = "gene_groups"),
         actionButton("add_group", "Add group", class = "btn-default btn-sm")
       )
@@ -1216,13 +1229,9 @@ server <- function(input, output, session) {
     full <- if (length(all_genes) > 0) expression_matrix(all_genes, nrow(cells))[keep, , drop = FALSE] else NULL
     expr <- if (length(sel$genes) > 0) full[, sel$genes, drop = FALSE] else NULL
     # What the UMAP and PCA draw a panel for: the groups' scores first, then the single genes (the other plots only use genes and expr)
-    scatter_genes <- c(vapply(sel$gene_groups, `[[`, "", "label"), sel$genes)
-    scatter_expr <- if (length(scatter_genes) > 0) {
-      scores <- if (length(group_genes)) group_scores(full, setNames(group_genes, vapply(sel$gene_groups, `[[`, "", "label")))
-      m <- cbind(scores, expr)
-      colnames(m) <- scatter_genes
-      m
-    }
+    scores <- if (length(group_genes)) group_scores(full, setNames(group_genes, vapply(sel$gene_groups, `[[`, "", "label")))
+    scatter_expr <- if (length(group_genes) + length(sel$genes) > 0) cbind(scores, expr)
+    scatter_genes <- colnames(scatter_expr)
     n_total <- nrow(cells)
     # The UMAP and PCA also draw the cells of the other cell types, in grey (as cells that do not express the gene, when genes are picked)
     background <- cells[!selected, , drop = FALSE]
@@ -1236,6 +1245,7 @@ server <- function(input, output, session) {
       expr = expr,
       genes = sel$genes,
       scatter_genes = scatter_genes,
+      scatter_groups = sel$gene_groups,
       scatter_expr = scatter_expr,
       clusters = level_order(label_col(), cells$cluster),
       label = sel$label,
@@ -1276,7 +1286,7 @@ server <- function(input, output, session) {
       UMAP = ,
       PCA = if (length(d$scatter_genes) > 0) {
         sprintf(
-          "%s scatter plot of %s, first a panel with the cells colored by %s (%s), then one panel per gene or gene group (%s). In these panels cells are colored by expression, darker is higher, on one scale for all panels; a group's value is the sum of the expression of its genes; cells that do not express the gene are grey.%s%s",
+          "%s scatter plot of %s, first a panel with the cells colored by %s (%s), then one panel per gene or gene group (%s). In these panels cells are colored by expression, darker is higher, on one scale for all panels; a group's panels show the mean and the median expression of its genes; cells that do not express the gene are grey.%s%s",
           kind,
           cells,
           d$group_cols[[1]],
@@ -1482,13 +1492,13 @@ server <- function(input, output, session) {
       scatter_panel(x, y, 1, dk, limits = limits)
     })
     # guides = "collect" merges the identical color bars into one legend (the reference keeps its own)
-    p <- wrap_plots(c(list(ref), gene_panels), ncol = ceiling(sqrt(length(gene_panels) + 1)), guides = "collect")
+    p <- wrap_plots(c(list(ref), gene_panels), ncol = scatter_ncol(length(gene_panels) + 1, length(d$scatter_groups) > 0), guides = "collect")
     if (legend$bottom) p & theme(legend.position = "bottom") else p
   }
 
   n_genes <- function() max(1, length(selection()$genes))
   # Panels of the UMAP and PCA besides the reference: a gene or a group each
-  n_scatter_genes <- function() length(selection()$genes) + length(selection()$gene_groups)
+  n_scatter_genes <- function() length(selection()$genes) + 2 * length(selection()$gene_groups)
 
   # Rows and columns of panels in the UMAP / PCA plot, mirroring the facets in scatter_plot (an upper bound when cells are filtered out)
   scatter_base_height <- function(id) {
@@ -1504,7 +1514,7 @@ server <- function(input, output, session) {
     } else if (!genes) {
       grid_height(id, 1, 1)
     } else {
-      cols <- ceiling(sqrt(n_scatter_genes() + 1))
+      cols <- scatter_ncol(n_scatter_genes() + 1, length(selection()$gene_groups) > 0)
       grid_height(id, ceiling((n_scatter_genes() + 1) / cols), cols)
     }
   }

@@ -344,14 +344,24 @@ test("parse_gene_list splits pasted text, matches names ignoring case and report
   expect_equal(app$parse_gene_list("", known)$genes, character())
 })
 
-test("group_scores is the sum of the genes' expression per cell, one column per group", {
-  expr <- cbind(a = c(0, 2, 4), b = c(2, 2, 0), c = c(1, 1, 1))
+test("group_scores gives each group's mean then median per cell, on the scale of a single gene", {
+  expr <- cbind(a = c(0, 2, 4), b = c(2, 2, 0), c = c(1, 1, 7))
   s <- app$group_scores(expr, list(G1 = c("a", "b"), G2 = "c", G3 = c("a", "b", "c")))
-  expect_equal(colnames(s), c("G1", "G2", "G3"))
-  expect_equal(s[, "G1"], c(2, 4, 4))
-  expect_equal(s[, "G2"], c(1, 1, 1))
-  expect_equal(unname(s[, "G3"]), c(3, 5, 5))
-  expect_equal(dim(app$group_scores(expr[1, , drop = FALSE], list(G1 = "a"))), c(1L, 1L))
+  expect_equal(colnames(s), c("G1, mean", "G1, median", "G2, mean", "G2, median", "G3, mean", "G3, median"))
+  expect_equal(s[, "G1, mean"], c(1, 2, 2))
+  expect_equal(s[, "G1, median"], c(1, 2, 2))
+  expect_equal(s[, "G2, mean"], c(1, 1, 7))
+  expect_equal(s[, "G2, median"], c(1, 1, 7))
+  expect_equal(s[, "G3, mean"], c(1, 5 / 3, 11 / 3))
+  expect_equal(s[, "G3, median"], c(1, 2, 4))
+  expect_equal(dim(app$group_scores(expr[1, , drop = FALSE], list(G1 = "a"))), c(1L, 2L))
+})
+
+test("scatter_ncol is about square, and odd with groups so each pair stays on a row", {
+  expect_equal(app$scatter_ncol(5), 3)
+  expect_equal(app$scatter_ncol(5, TRUE), 3)
+  expect_equal(app$scatter_ncol(9, TRUE), 3)
+  expect_equal(app$scatter_ncol(13, TRUE), 5)
 })
 
 unlink(work, recursive = TRUE)
