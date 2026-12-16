@@ -324,10 +324,10 @@ HELP_URL <- Sys.getenv(
 PLOT_HELP <- c(
   UMAP = "UMAP: a 2D map of the cells, where cells with similar expression sit close together. The axes (umap_1, umap_2) are coordinates in that map: they have no units, only distances between nearby cells mean something, and the far-apart positions of groups do not. Cells are colored by group; with genes picked, a panel per gene colors the cells by expression (darker is higher; the log-normalized expression, the same scale as the violin plot) next to the same map colored by group. A gene group (Add group, then paste its genes) gets a panel too, as a pair of panels (the mean and the median log-normalized expression of its genes) on the same scale as the genes, to show how active a pathway is rather than one gene.",
   PCA = "PCA: the cells on the first two principal components (pca_1, pca_2), the two directions in which their expression varies most; pca_1 captures the most variation. The axes have no units, and a cell's position is a weighted combination of the expression of many genes. Cells are colored by group; with genes picked, a panel per gene colors the cells by expression (darker is higher; the log-normalized expression, the same scale as the violin plot) next to the same map colored by group. A gene group (Add group, then paste its genes) gets a panel too, as a pair of panels (the mean and the median log-normalized expression of its genes) on the same scale as the genes, to show how active a pathway is rather than one gene.",
-  ViolinPlot = "Violin plot: the distribution of a gene's expression in each cluster. The x axis is the cluster and the y axis is the expression, the log-normalized value of each cell (the log of its counts for the gene as a share of all its counts, so cells with different sequencing depth compare; zero means the gene was not detected). A wider violin means more cells at that expression level, and every violin is scaled to the same maximum width.",
-  DotPlot = "Dot plot: a dot per gene (x axis) and cluster (y axis). Its size is the percent of the cluster's cells that express the gene (expression above zero). Its color is the average expression in the cluster (the mean of the cells' normalized counts, on a log scale) scaled for each gene across the clusters shown: 0 is the gene's average over those clusters, positive is higher, negative is lower, in standard deviations, limited to between -2.5 and 2.5. Colors compare clusters for one gene, not different genes.",
-  Heatmap = "Heatmap: a row per gene and a column per cell, grouped by the column picked in Group by (the colored bar above shows the groups). Colors show the scaled expression of the gene in the cell: the log-normalized expression centered on the gene's average and divided by its standard deviation (Seurat's ScaleData, as stored in the object, the same values as DoHeatmap), so 0 is average, positive is above and negative is below. Colors compare cells for one gene, not different genes. Above a set number of cells a random sample is drawn.",
-  TissuePlot = "Tissue plot: the tissue map with each outline filled with the average expression of the gene in the matching cell type. The value is the log of the cell type's mean normalized count (the same average as the dot plot, on a log scale; not scaled across cell types), darker is higher; outlines with no matching cell type are grey. The table below lists the values and the percent of cells expressing.",
+  ViolinPlot = "Violin plot: the distribution of a gene's expression in each cluster. The x axis is the cluster and the y axis is the expression, the log-normalized value of each cell (the log of its counts for the gene as a share of all its counts, so cells with different sequencing depth compare; zero means the gene was not detected). A wider violin means more cells at that expression level, and every violin is scaled to the same maximum width. A gene group (Add group, then paste its genes) is drawn as two panels, its mean and its median expression across the genes, as if they were genes: each cell's value is the mean or the median of the log-normalized expression of the group's genes.",
+  DotPlot = "Dot plot: a dot per gene (x axis) and cluster (y axis). Its size is the percent of the cluster's cells that express the gene (expression above zero). Its color is the average expression in the cluster (the mean of the cells' normalized counts, on a log scale) scaled for each gene across the clusters shown: 0 is the gene's average over those clusters, positive is higher, negative is lower, in standard deviations, limited to between -2.5 and 2.5. Colors compare clusters for one gene, not different genes. A gene group (Add group, then paste its genes) is drawn as two dots or rows, its mean and its median expression across the genes, as if they were genes: the score of a cell is the mean or the median of the log-normalized expression of the group's genes, \"expressing\" means a score above zero, and the color is the average of the exponentiated score.",
+  Heatmap = "Heatmap: a row per gene and a column per cell, grouped by the column picked in Group by (the colored bar above shows the groups). Colors show the scaled expression of the gene in the cell: the log-normalized expression centered on the gene's average and divided by its standard deviation (Seurat's ScaleData, as stored in the object, the same values as DoHeatmap), so 0 is average, positive is above and negative is below. Colors compare cells for one gene, not different genes. Above a set number of cells a random sample is drawn. A gene group (Add group, then paste its genes) is drawn as two rows, its mean and its median expression across the genes, as if they were genes: the score of a cell is the mean or the median of the log-normalized expression of the group's genes, scaled across the drawn cells (the same z-score, as a group is not in the object's scale.data).",
+  TissuePlot = "Tissue plot: the tissue map with each outline filled with the average expression of the gene in the matching cell type. The value is the log of the cell type's mean normalized count (the same average as the dot plot, on a log scale; not scaled across cell types), darker is higher; outlines with no matching cell type are grey. The table below lists the values and the percent of cells expressing. A gene group (Add group, then paste its genes) is drawn as two panels, its mean and its median expression across the genes, as if they were genes: the cell score is the mean or the median of the log-normalized expression of the group's genes, averaged like a gene.",
   TissueCells = "Tissue map with cell types: each outline of the tissue map filled with its cell type; outlines with no matching cell type are grey."
 )
 
@@ -413,7 +413,7 @@ ui <- fluidPage(
         )
       )
     ),
-    # Gene groups: each scores the mean and the median expression of its genes and gets a pair of panels (UMAP and PCA only)
+    # Gene groups: each scores the mean and the median expression of its genes and is drawn like a pair of genes by every plot
     uiOutput("gene_group_section"),
     # Chart options, in the same four columns as the pickers above; the button applies everything
     # A flex row rather than grid columns, so the controls that are hidden (group by and split by without a UMAP or PCA) free their space
@@ -851,14 +851,11 @@ server <- function(input, output, session) {
     if (!has_genes) {
       return(NULL)
     }
-    conditionalPanel(
-      plot_condition(c("UMAP", "PCA")),
-      div(
-        class = "accent",
-        tags$label("Gene groups (UMAP, PCA): the mean and median expression of the genes in a group, a pair of panels per group"),
-        div(id = "gene_groups"),
-        actionButton("add_group", "Add group", class = "btn-default btn-sm")
-      )
+    div(
+      class = "accent",
+      tags$label("Gene groups: the mean and median expression of the genes in a group, a pair of panels or rows per group"),
+      div(id = "gene_groups"),
+      actionButton("add_group", "Add group", class = "btn-default btn-sm")
     )
   })
   gene_group_ids <- reactiveVal(integer())
@@ -1072,7 +1069,7 @@ server <- function(input, output, session) {
       PCA = if (n_group_plots() > 1) sprintf("%s colored by %s", kind, group_cols()[[i]]) else kind,
       Heatmap = if (n_heatmaps() > 1) sprintf("Heatmap grouped by %s", group_cols()[[i]]) else "Heatmap",
       ViolinPlot = "Violin plot",
-      DotPlot = if (n_dot_graphs() > 1) sprintf("Dot plot of %s", selection()$genes[[i]]) else "Dot plot",
+      DotPlot = if (n_dot_graphs() > 1) sprintf("Dot plot of %s", item_names()[[i]]) else "Dot plot",
       TissuePlot = "Tissue plot",
       TissueCells = "Tissue map with cell types",
       id
@@ -1092,7 +1089,7 @@ server <- function(input, output, session) {
         paste0("plot_Heatmap_", seq_len(n_heatmaps()))
       } else if (p == "DotPlot") {
         paste0("plot_DotPlot_", seq_len(n_dot_graphs()))
-      } else if (p == "TissuePlot" && length(selection()$genes) > 0) {
+      } else if (p == "TissuePlot" && n_items() > 0) {
         c("plot_TissueCells", "plot_TissuePlot")
       } else {
         paste0("plot_", p)
@@ -1117,7 +1114,7 @@ server <- function(input, output, session) {
           div(
             style = sprintf(
               "width: %dpx; max-width: 100%%;",
-              if (n_scatter_genes() > 0 && grepl("^plot_(UMAP|PCA)_", id)) {
+              if (n_items() > 0 && grepl("^plot_(UMAP|PCA)_", id)) {
                 gene_size
               } else if (grepl("^plot_DotPlot_", id)) {
                 tryCatch(dot_box_width(size), error = function(e) size)
@@ -1141,13 +1138,13 @@ server <- function(input, output, session) {
     plots <- shown()
     msg <- sprintf("Plots updated (%d): %s.", input$generate, paste(plots, collapse = ", "))
     needs_genes <- intersect(plots, c("ViolinPlot", "DotPlot", "Heatmap"))
-    if (length(selection()$genes) == 0 && length(needs_genes) > 0) {
+    if (n_items() == 0 && length(needs_genes) > 0) {
       msg <- paste0(
         msg,
         " ",
         paste(needs_genes, collapse = ", "),
         if (length(needs_genes) == 1) " needs" else " need",
-        " at least one gene: pick a gene, then press Update plots."
+        " at least one gene or gene group: pick one, then press Update plots."
       )
     }
     msg
@@ -1228,10 +1225,11 @@ server <- function(input, output, session) {
     all_genes <- unique(c(sel$genes, unlist(group_genes)))
     full <- if (length(all_genes) > 0) expression_matrix(all_genes, nrow(cells))[keep, , drop = FALSE] else NULL
     expr <- if (length(sel$genes) > 0) full[, sel$genes, drop = FALSE] else NULL
-    # What the UMAP and PCA draw a panel for: the groups' scores first, then the single genes (the other plots only use genes and expr)
+    # Every plot draws the same items: each group's mean and median scores first, then the single genes, as if they were genes
     scores <- if (length(group_genes)) group_scores(full, setNames(group_genes, vapply(sel$gene_groups, `[[`, "", "label")))
-    scatter_expr <- if (length(group_genes) + length(sel$genes) > 0) cbind(scores, expr)
-    scatter_genes <- colnames(scatter_expr)
+    if (length(group_genes) > 0) {
+      expr <- cbind(scores, expr)
+    }
     n_total <- nrow(cells)
     # The UMAP and PCA also draw the cells of the other cell types, in grey (as cells that do not express the gene, when genes are picked)
     background <- cells[!selected, , drop = FALSE]
@@ -1243,10 +1241,9 @@ server <- function(input, output, session) {
       na_cutoff = sel$na_cutoff,
       cells = cells,
       expr = expr,
-      genes = sel$genes,
-      scatter_genes = scatter_genes,
-      scatter_groups = sel$gene_groups,
-      scatter_expr = scatter_expr,
+      genes = colnames(expr),
+      gene_groups = sel$gene_groups,
+      n_group_items = if (is.null(scores)) 0L else ncol(scores),
       clusters = level_order(label_col(), cells$cluster),
       label = sel$label,
       group_cols = group,
@@ -1257,7 +1254,7 @@ server <- function(input, output, session) {
 
   # One row per cell and gene, for the plots that need expression; asks for genes when none were picked
   long_expression <- function(d) {
-    shiny::validate(shiny::need(length(d$genes) > 0, "Pick at least one gene, then press Update plots."))
+    shiny::validate(shiny::need(length(d$genes) > 0, "Pick at least one gene or gene group, then press Update plots."))
     df <- data.frame(
       cluster = factor(rep(d$cells$cluster, times = length(d$genes)), levels = d$clusters),
       gene = factor(rep(d$genes, each = nrow(d$cells)), levels = d$genes),
@@ -1284,14 +1281,14 @@ server <- function(input, output, session) {
     switch(
       kind,
       UMAP = ,
-      PCA = if (length(d$scatter_genes) > 0) {
+      PCA = if (length(d$genes) > 0) {
         sprintf(
           "%s scatter plot of %s, first a panel with the cells colored by %s (%s), then one panel per gene or gene group (%s). In these panels cells are colored by expression, darker is higher, on one scale for all panels; a group's panels show the mean and the median expression of its genes; cells that do not express the gene are grey.%s%s",
           kind,
           cells,
           d$group_cols[[1]],
           list_text(level_order(d$group_cols[[1]], d[["cells"]][["grp1"]])),
-          list_text(d$scatter_genes),
+          list_text(d$genes),
           split_text,
           if (isTRUE(d$label)) " Each group is labeled in the first panel." else ""
         )
@@ -1405,12 +1402,12 @@ server <- function(input, output, session) {
   scatter_panel <- function(x, y, i = 1, d = plot_data(), title = FALSE, limits = NULL, legend = NULL) {
     shiny::validate(shiny::need(all(c(x, y) %in% names(d$cells)), paste("This dataset has no", x, "/", y, "coordinates.")))
     split <- !is.null(d$splits)
-    if (length(d$scatter_genes) > 0) {
-      n <- length(d$scatter_genes)
+    if (length(d$genes) > 0) {
+      n <- length(d$genes)
       # The cells of the cell types that were not picked count as not expressing; they and the cells at or below na_cutoff (when set) are
       # NA (drawn grey) and sorted first, so the expressing cells are drawn on top of them
       shown_cells <- rbind(d$cells[c(x, y, if (split) "spl")], d$background[c(x, y, if (split) "spl")])
-      expr <- rbind(d$scatter_expr, matrix(NA_real_, nrow(d$background), n))
+      expr <- rbind(d$expr, matrix(NA_real_, nrow(d$background), n))
       if (!is.na(d$na_cutoff)) {
         expr[!is.na(expr) & expr <= d$na_cutoff] <- NA
       }
@@ -1418,7 +1415,7 @@ server <- function(input, output, session) {
         x = rep(shown_cells[[x]], times = n),
         y = rep(shown_cells[[y]], times = n),
         color = as.vector(expr),
-        gene = factor(rep(d$scatter_genes, each = nrow(shown_cells)), levels = d$scatter_genes)
+        gene = factor(rep(d$genes, each = nrow(shown_cells)), levels = d$genes)
       )
       if (split) {
         df$spl <- factor(rep(shown_cells$spl, times = n), levels = d$scatter_splits)
@@ -1434,7 +1431,7 @@ server <- function(input, output, session) {
     p <- ggplot(df, aes(x, y, color = color))
     scatter_layer <- function(...) if (nrow(df) > 1e5) geom_scattermore(pointsize = 2, ...) else geom_point(size = 1, ...)
     # Without genes the cells of the cell types that were not picked are a grey layer under the colored cells
-    if (length(d$scatter_genes) == 0 && nrow(d$background) > 0) {
+    if (length(d$genes) == 0 && nrow(d$background) > 0) {
       bg <- data.frame(x = d$background[[x]], y = d$background[[y]])
       if (split) {
         bg$spl <- factor(d$background$spl, levels = d$scatter_splits)
@@ -1443,11 +1440,11 @@ server <- function(input, output, session) {
     }
     p <- p + scatter_layer()
     p <- p + labs(x = x, y = y, color = NULL) + theme_classic(base_size = 14)
-    if (length(d$scatter_genes) > 0) {
+    if (length(d$genes) > 0) {
       p <- p +
         scale_color_viridis_c(option = "plasma", direction = -1, begin = 0.1, end = 0.9, na.value = "lightgrey", limits = limits) +
         labs(color = "Expression")
-      if (split) p + facet_grid(gene ~ spl, labeller = split_labeller) else p + facet_wrap(~gene, ncol = ceiling(sqrt(length(d$scatter_genes))))
+      if (split) p + facet_grid(gene ~ spl, labeller = split_labeller) else p + facet_wrap(~gene, ncol = ceiling(sqrt(length(d$genes))))
     } else {
       # Seurat's LabelClusters: the label sits at the median of each group's coordinates (in each panel when split)
       if (d$label) {
@@ -1471,57 +1468,63 @@ server <- function(input, output, session) {
   # DimPlot next to its FeaturePlot): one more panel before the gene panels, or a row above them when split (patchwork joins them)
   scatter_plot <- function(x, y, i = 1, id) {
     d <- plot_data()
-    if (length(d$scatter_genes) == 0) {
+    if (length(d$genes) == 0) {
       return(scatter_panel(x, y, i, d, legend = legend_info(d, i, id)))
     }
     legend <- legend_info(d, 1, id)
     ref_d <- d
-    ref_d$scatter_genes <- character(0)
+    ref_d$genes <- character(0)
     ref <- scatter_panel(x, y, 1, ref_d, title = TRUE, legend = legend)
     if (!is.null(d$splits)) {
       # Heights in pixels: the reference row with its legend, then a row per gene
       panel <- grid_height(id, 1, length(d$splits))
-      return(wrap_plots(list(ref, scatter_panel(x, y, 1, d)), ncol = 1, heights = c(panel + legend$height, panel * length(d$scatter_genes))))
+      return(wrap_plots(list(ref, scatter_panel(x, y, 1, d)), ncol = 1, heights = c(panel + legend$height, panel * length(d$genes))))
     }
     # One scale for all the genes, as when they are facets of one plot
-    limits <- range(d$scatter_expr, na.rm = TRUE)
-    gene_panels <- lapply(seq_along(d$scatter_genes), function(k) {
+    limits <- range(d$expr, na.rm = TRUE)
+    gene_panels <- lapply(seq_along(d$genes), function(k) {
       dk <- d
-      dk$scatter_genes <- d$scatter_genes[[k]]
-      dk$scatter_expr <- d$scatter_expr[, k, drop = FALSE]
+      dk$genes <- d$genes[[k]]
+      dk$expr <- d$expr[, k, drop = FALSE]
       scatter_panel(x, y, 1, dk, limits = limits)
     })
     # guides = "collect" merges the identical color bars into one legend (the reference keeps its own)
-    p <- wrap_plots(c(list(ref), gene_panels), ncol = scatter_ncol(length(gene_panels) + 1, length(d$scatter_groups) > 0), guides = "collect")
+    p <- wrap_plots(c(list(ref), gene_panels), ncol = scatter_ncol(length(gene_panels) + 1, length(d$gene_groups) > 0), guides = "collect")
     if (legend$bottom) p & theme(legend.position = "bottom") else p
   }
 
-  n_genes <- function() max(1, length(selection()$genes))
-  # Panels of the UMAP and PCA besides the reference: a gene or a group each
-  n_scatter_genes <- function() length(selection()$genes) + 2 * length(selection()$gene_groups)
+  # What the plots draw one panel, row or dot per: the mean and the median of each group, then the picked genes (names as in plot_data())
+  item_names <- function() {
+    groups <- vapply(selection()$gene_groups, `[[`, "", "label")
+    # paste0 would give ", mean" for no groups at all
+    if (length(groups) > 0) groups <- as.vector(rbind(paste0(groups, ", mean"), paste0(groups, ", median")))
+    c(groups, selection()$genes)
+  }
+  n_items <- function() length(item_names())
+  n_genes <- function() max(1, n_items())
 
   # Rows and columns of panels in the UMAP / PCA plot, mirroring the facets in scatter_plot (an upper bound when cells are filtered out)
   scatter_base_height <- function(id) {
     sel <- selection()
     splits <- if (isTRUE(sel$split_by %in% names(group_counts()))) group_counts()[[sel$split_by]] else 0
-    genes <- n_scatter_genes() > 0
+    genes <- n_items() > 0
     # With genes the reference (colored by group) is one more panel: a row above the gene rows when split, else the first of the grid
     if (splits > 0 && genes) {
-      grid_height(id, max(1, n_scatter_genes()) + 1, splits)
+      grid_height(id, n_genes() + 1, splits)
     } else if (splits > 0) {
       cols <- min(splits, 4)
       grid_height(id, ceiling(splits / cols), cols)
     } else if (!genes) {
       grid_height(id, 1, 1)
     } else {
-      cols <- scatter_ncol(n_scatter_genes() + 1, length(selection()$gene_groups) > 0)
-      grid_height(id, ceiling((n_scatter_genes() + 1) / cols), cols)
+      cols <- scatter_ncol(n_items() + 1, length(selection()$gene_groups) > 0)
+      grid_height(id, ceiling((n_items() + 1) / cols), cols)
     }
   }
   # Plus the room for a legend below the chart when the groups are many
   scatter_height <- function(id) {
     i <- suppressWarnings(as.integer(sub("^.*_", "", id)))
-    legend <- tryCatch(legend_info(plot_data(), if (n_scatter_genes() > 0) 1 else i, id), error = function(e) list(height = 0))
+    legend <- tryCatch(legend_info(plot_data(), if (n_items() > 0) 1 else i, id), error = function(e) list(height = 0))
     as.integer(scatter_base_height(id) + legend$height)
   }
 
@@ -1626,12 +1629,12 @@ server <- function(input, output, session) {
     ax
   })
   n_dot_graphs <- reactive({
-    genes <- length(selection()$genes)
+    genes <- n_items()
     if (genes == 0 || !dot_spec()$per_gene || dot_shared()) 1 else min(genes, MAX_DOT_PLOTS)
   })
   # Graphs that share a color scale are drawn as one chart with one legend (as the gene panels of the UMAP are), so the shared scale
   # reads as one: one gene per graph, more than one graph, and the shared scale picked
-  dot_shared <- reactive(dot_spec()$per_gene && dot_spec()$scale == "global" && length(selection()$genes) > 1)
+  dot_shared <- reactive(dot_spec()$per_gene && dot_spec()$scale == "global" && n_items() > 1)
 
   # The numbers behind the dot plot: per gene, x value and row, the percent of cells expressing and the average expression (and its z-score,
   # scaled per gene across the dots of its graph, or across all dots of all graphs when the graphs share one scale, clipped like Seurat).
@@ -1640,7 +1643,7 @@ server <- function(input, output, session) {
     d <- plot_data()
     sp <- dot_spec()
     sel <- selection()
-    shiny::validate(shiny::need(length(d$genes) > 0, "Pick at least one gene, then press Update plots."))
+    shiny::validate(shiny::need(length(d$genes) > 0, "Pick at least one gene or gene group, then press Update plots."))
     cells <- d$cells
     n <- nrow(cells)
     x_at <- if (sp$x != GENE_AXIS) 1L else 0L
@@ -1874,9 +1877,9 @@ server <- function(input, output, session) {
   output$plot_TissuePlot <- renderPlot(
     alt = chart_alt("TissuePlot"),
     height = function() {
-      panels <- max(1, length(selection()$genes))
+      panels <- n_genes()
       cols <- ceiling(sqrt(panels))
-      strip <- if (length(selection()$genes) > 0) 25 else 0
+      strip <- if (n_items() > 0) 25 else 0
       as.integer(max(150, ceiling(panels / cols) * (tissue_panel_width("plot_TissuePlot") * tissue_aspect() + strip) + 20))
     },
     {
@@ -1901,7 +1904,7 @@ server <- function(input, output, session) {
     if (is.null(TISSUE_PLOT)) 1 else diff(range(TISSUE_PLOT$y)) / max(diff(range(TISSUE_PLOT$x)), 1e-9)
   }
   tissue_panel_width <- function(id) {
-    genes <- length(selection()$genes)
+    genes <- n_items()
     legend <- if (genes > 0) 110 else 170
     max(100, (plot_width(id) - legend) / ceiling(sqrt(max(1, genes))))
   }
@@ -2031,7 +2034,7 @@ server <- function(input, output, session) {
   # features), or all genes in a dataset processed before scale.data was written, are z-scored across the drawn cells instead.
   heatmap_plot <- function(i) {
     d <- plot_data()
-    shiny::validate(shiny::need(length(d$genes) > 0, "Pick at least one gene, then press Update plots."))
+    shiny::validate(shiny::need(length(d$genes) > 0, "Pick at least one gene or gene group, then press Update plots."))
     expr <- d$expr
     cells <- d$cells
     idx <- d$keep_idx
@@ -2045,12 +2048,15 @@ server <- function(input, output, session) {
       cells <- cells[keep, , drop = FALSE]
       idx <- idx[keep]
     }
+    # The group scores (the first columns) are not in scale.data: they are scaled across the drawn cells, like a gene it does not hold
     z <- if (has_scaled) scaled_matrix(d$genes, d$n_total)[idx, , drop = FALSE] else matrix(NA_real_, nrow(expr), ncol(expr))
+    scores <- seq_len(d$n_group_items)
     missing <- which(colSums(!is.na(z)) == 0)
     for (j in missing) {
       z[, j] <- as.vector(scale(expr[, j]))
     }
     z[is.nan(z)] <- 0 # a gene that does not vary has nothing to scale
+    missing <- setdiff(missing, scores)
     if (length(missing) > 0 && has_scaled) {
       caption <- paste(
         c(caption, paste("Not in scale.data, so scaled across the drawn cells:", paste(d$genes[missing], collapse = ", "))),
