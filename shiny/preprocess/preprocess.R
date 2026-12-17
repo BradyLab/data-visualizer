@@ -10,7 +10,7 @@
 #   cells.parquet   barcode, umap_1, umap_2, pca_1..pca_N, then every metadata column
 #   column_levels.parquet  column, level_idx (0-based), level: the level order of every factor column of the metadata, and of the column
 #                          that is the active identity
-#   genes.parquet   gene_idx (0-based), gene, is_variable
+#   genes.parquet   gene_idx (0-based), gene, is_variable, and display_name when the assay's feature metadata has that column
 #   expression.parquet  gene_idx, cell_idx (0-based row of cells.parquet), value; non-zero entries only, sorted by gene_idx
 #   scale_data.parquet  gene_idx, cell_idx, value (float32): the assay's scale.data (what DoHeatmap draws), every cell of every gene it
 #                       has (zeros included, it is dense), sorted by gene_idx. Not written when the object has no scale.data
@@ -124,8 +124,17 @@ write_scale_data <- function(m, gene_pos, cell_pos, path) {
 # ---- genes ---------------------------------------------------------------------------------------------------------
 genes <- rownames(obj)
 variable <- tryCatch(VariableFeatures(obj), error = function(e) character())
+genes_table <- data.frame(gene_idx = seq_along(genes) - 1L, gene = genes, is_variable = genes %in% variable)
+# The assay's feature metadata may hold a display_name column: what the viewer shows for the gene instead of its name (the name where empty)
+feature_meta <- tryCatch(obj[[assay]][[]], error = function(e) NULL)
+if (!is.null(feature_meta) && "display_name" %in% names(feature_meta)) {
+  shown <- as.character(feature_meta[genes, "display_name"])
+  empty <- is.na(shown) | !nzchar(trimws(shown))
+  shown[empty] <- genes[empty]
+  genes_table$display_name <- shown
+}
 write_parquet(
-  data.frame(gene_idx = seq_along(genes) - 1L, gene = genes, is_variable = genes %in% variable),
+  genes_table,
   file.path(tmp_dir, "genes.parquet"),
   compression = "zstd"
 )

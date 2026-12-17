@@ -121,6 +121,10 @@ test("genes.parquet lists the genes in the object's order with their 0-based ind
   expect_equal(sum(genes$is_variable), 40L)
 })
 
+test("genes.parquet has no display_name column when the object's features have none", {
+  expect(!"display_name" %in% names(read(job$out, "genes")), "unexpected display_name")
+})
+
 test("expression.parquet holds exactly the non-zero normalized values, sorted by gene and then cell", {
   expression <- read(job$out, "expression")
   data <- GetAssayData(obj, layer = "data")
