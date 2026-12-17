@@ -5,7 +5,7 @@ activity log. Also serves live updates over Socket.IO, turns uploaded `.rds` fil
 
 Stack: Node (ESM, TypeScript run with `tsx`), Express 5, Sequelize (`sequelize-typescript`) on PostgreSQL,
 Socket.IO, [`@tus/server`](https://github.com/tus/tus-node-server) for resumable uploads, JWT auth,
-`express-rate-limit` backed by Postgres, `http-proxy-middleware` (Shiny proxy), EmailJS (invite emails).
+`express-rate-limit` backed by Postgres, `http-proxy-middleware` (Shiny proxy), nodemailer (invite, password reset and notice emails over SMTP).
 
 ## Running locally
 
@@ -30,8 +30,9 @@ npm run dev               # tsx watch, http://localhost:3001
 | `BACKEND_URL` / `FRONTEND_URL` | Public URLs. `FRONTEND_URL` is the only CORS origin allowed; the server refuses to start without it |
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD` | PostgreSQL connection (all required) |
 | `DEFAULT_PASSWORD` | Password given to seeded users until they change it (invited users get a random temporary password) |
-| `EMAILJS_SERVICE_ID`, `EMAILJS_TEMPLATE_ID`, `EMAILJS_PUBLIC_KEY`, `EMAILJS_PRIVATE_KEY` | Optional. [EmailJS](https://www.emailjs.com) settings for the invite email; all four are needed, otherwise no email is sent. See [Invite emails](#invite-emails) |
-| `EMAIL_DISABLED` | Optional. `true` sends no email even if EmailJS is configured. It is also off whenever `NODE_ENV=test`; `npm test` and the e2e stack both set this so tests never call the real API |
+| `SMTP_HOST`, `SMTP_FROM` | Optional. The SMTP server and the From address (e.g. `Data Visualizer <viz@example.org>`) for all emails; both are needed, otherwise no email is sent. See [Invite emails](#invite-emails) |
+| `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` | Optional. Port (default `587`, STARTTLS), `true`/`false` for implicit TLS (default: on only for port `465`), and the login, used only when both user and password are set |
+| `EMAIL_DISABLED` | Optional. `true` sends no email even if SMTP is configured. It is also off whenever `NODE_ENV=test`; `npm test` and the e2e stack both set this so tests never contact a real mail server |
 | `TRUST_PROXY` | Optional. Number of reverse proxies in front of the server (`1` behind Caddy in `docker-compose.prod.yml`). Needed in production so the login and websocket rate limits see each client's own address; leave unset when there is no proxy. Only a count is accepted, and the proxy must overwrite any `X-Forwarded-For` a client sends |
 | `JWT_SECRET` | Signing secret for login tokens; the server refuses to start without it |
 | `JWT_EXPIRES_IN` | Token lifetime, e.g. `8h` |
@@ -44,7 +45,7 @@ npm run dev               # tsx watch, http://localhost:3001
 | `PREPROCESS_MODE` | Optional. Where preprocessing jobs run: `local` (default: on this server), `auto` (jobs too big for this server's memory, and jobs that run out of memory here, go to the large-memory worker) or `remote` (all of them do). Anything but `local` needs `REMOTE_WORKER_TOKEN`. See [Large-memory worker](#large-memory-worker) |
 | `PREPROCESS_LOCAL_MEMORY`, `PREPROCESS_MEMORY_RESERVE`, `PREPROCESS_MEMORY_RATIO` | `auto` mode's size check: a job goes to the worker when its file size times the ratio (default 5, the top of the documented 2-5x) is more than the memory a job may use here. That is `PREPROCESS_LOCAL_MEMORY` (a size such as `24g`; `docker-compose.prod.yml` passes the preprocess container's memory limit), else the machine's RAM minus `PREPROCESS_MEMORY_RESERVE` (default `8g`) |
 | `REMOTE_WORKER_TOKEN` | Optional secret of the large-memory worker; setting it turns on the `/api/worker` routes. At least 32 characters, not a placeholder and different from `JWT_SECRET` and `SHINY_SECRET` (checked at startup like them). `REMOTE_LEASE_MS` (default 15 minutes without a heartbeat before a claimed job is given to another worker) and `REMOTE_UPLOAD_MAX_BYTES` (largest Parquet file accepted, default 64 GiB) tune it |
-| `NOTIFY_EMAIL_TO`, `EMAILJS_NOTIFY_TEMPLATE_ID` | Optional. Who is emailed (comma separated; use a shared lab mailbox) when a dataset starts waiting for the worker, and the EmailJS template for it (variables `to_email`, `subject`, `message`); the other EmailJS settings above are used as well |
+| `NOTIFY_EMAIL_TO` | Optional. Who is emailed (comma separated; use a shared lab mailbox) when a dataset starts waiting for the worker; the SMTP settings above are used as well |
 | `PREPROCESS_SPOOL_DIR` | Instead hand jobs to the `preprocess` worker container through this shared folder (`/data/jobs` in Docker). `PREPROCESS_PICKUP_TIMEOUT_MS` and `PREPROCESS_POLL_MS` tune how long a job may wait and how often it is checked |
 
 The server refuses to start, listing what is missing, if `API_PORT`, any `DB_*` setting or `JWT_SECRET` is unset (or a port is not a number).
@@ -55,25 +56,23 @@ At startup the server also checks the secrets (`services/startupChecks.ts`). `JW
 
 ## Invite emails
 
-When an admin invites a user, the backend creates them with a random temporary password and sends the EmailJS invite template
-(which should tell them where to log in). The email never contains the password: it is shown to the inviting admin once, in the invite dialog, to pass on over
+When an admin invites a user, the backend creates them with a random temporary password and emails them an invite
+(who invited them and where to log in). The email never contains the password: it is shown to the inviting admin once, in the invite dialog, to pass on over
 another channel (chat, phone, in person). The response of `POST /users` is `{ user, temporaryPassword, emailSent }`; if sending fails or
 is not configured the invite still succeeds with `emailSent: false`, and the dialog tells the admin to send the link themselves.
 
-Setup in EmailJS: connect the mailbox to send from (use a lab-owned or shared one, not a personal account), create a template with the
-variables `invitee_name`, `invitee_email`, `admin_name`, `admin_email` (the only ones the backend sends; write the login page link into the
-template text, and set its *To* field to `{{invitee_email}}`), enable *Allow EmailJS API for non-browser applications* under Security, and put the four IDs/keys in `.env`.
-If invites stop arriving, check that the mailbox connection in EmailJS is still authorised (a password or MFA change can revoke it).
+Setup: put your SMTP server in `.env` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`; use a lab-owned or shared sender, not a personal account).
+The text of the emails is in `src/services/email.ts`; the login link in it is `FRONTEND_URL`. If invites stop arriving, check the backend log for
+`[EMAIL SERVICE]` errors (a changed password, a blocked port or a server that rejects the From address are the usual causes).
 
 ## Password reset
 
 `POST /auth/forgot-password` with `{ email }` is public. It always answers 202 with the same message (so it does not reveal which emails have accounts) and, for an
 active account, emails a new random password to that account's own address and sets its status to `invited`, so the user must change it at their next login
-(older tokens and open sessions stop working). The password is changed only after EmailJS accepted the email, so a failed send never locks anyone out.
+(older tokens and open sessions stop working). The password is changed only after the SMTP server accepted the email, so a failed send never locks anyone out.
 Requests are limited to 3 per account and 10 per IP per 15 minutes. Inactive accounts are not reset.
 
-Setup in EmailJS: create a second template with the variables `user_name`, `user_email`, `new_password` (set its *To* field to `{{user_email}}`) and put its
-ID in `EMAILJS_RESET_TEMPLATE_ID`. Without it, reset requests change nothing.
+It uses the same SMTP settings as the invite email; without them, reset requests change nothing.
 
 ## Scripts
 
