@@ -16,15 +16,19 @@ declare global {
             DB_PASSWORD: string;
             // Password given to seeded users until they change it (invited users get a random temporary password instead)
             DEFAULT_PASSWORD: string;
-            // EmailJS settings for the invite email (service and template IDs, public key, and the private key that allows server-side calls);
-            // invites are still created, but no email is sent, unless all four are set
-            EMAILJS_SERVICE_ID?: string;
-            EMAILJS_TEMPLATE_ID?: string;
-            EMAILJS_PUBLIC_KEY?: string;
-            EMAILJS_PRIVATE_KEY?: string;
-            // EmailJS template for the password reset email (variables user_name, user_email, new_password); without it resets are refused
-            EMAILJS_RESET_TEMPLATE_ID?: string;
-            // "true" skips sending the invite email even when the EmailJS settings above are set
+            // SMTP server for the invite, password reset and notice emails; invites are still created, but no email is sent, unless SMTP_HOST and SMTP_FROM are set.
+            // SMTP_PORT defaults to 587 (STARTTLS), SMTP_SECURE ("true"/"false") to true only on port 465, and login is used only when SMTP_USER and SMTP_PASS are both set
+            SMTP_HOST?: string;
+            SMTP_PORT?: string;
+            SMTP_SECURE?: string;
+            SMTP_USER?: string;
+            SMTP_PASS?: string;
+            SMTP_SECURITY?: string,
+            // The From address of every email, e.g. "Data Visualizer <viz@example.org>"
+            SMTP_FROM?: string;
+            // Who is emailed when a dataset is waiting for the worker (comma separated; use a shared lab mailbox)
+            NOTIFY_EMAIL_TO?: string;
+            // "true" skips sending any email even when the SMTP settings above are set
             EMAIL_DISABLED?: string;
             // Number of reverse proxies in front of the server (1 for the Caddy container of the production compose file); unset when there are none
             TRUST_PROXY?: string;
@@ -57,9 +61,6 @@ declare global {
             // How long a worker's claim on a job lasts without a heartbeat (ms, default 15 minutes), and the largest Parquet file it may send (bytes)
             REMOTE_LEASE_MS?: string;
             REMOTE_UPLOAD_MAX_BYTES?: string;
-            // Who is emailed when a dataset is waiting for the worker (comma separated; use a shared lab mailbox), and the EmailJS template for it
-            NOTIFY_EMAIL_TO?: string;
-            EMAILJS_NOTIFY_TEMPLATE_ID?: string;
             // Program and script of the preprocessing job (defaults: Rscript and shiny/preprocess/preprocess.R) and its time limit in ms
             PREPROCESS_COMMAND?: string;
             PREPROCESS_SCRIPT?: string;

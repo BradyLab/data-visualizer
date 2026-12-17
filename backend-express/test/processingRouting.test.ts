@@ -1,10 +1,11 @@
 // Tests for where a preprocessing job runs (services/processing + routing): on this server, or on the large-memory worker. Runs a fake script with real
 // child processes; the database is stubbed (fixtures/fakeRemoteDb.ts)
-import { test, before, beforeEach, afterEach, after } from "node:test";
+import { test, before, beforeEach, afterEach, after, mock } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import nodemailer from "nodemailer";
 import { DatasetStatus } from "@commons/dataset.ts";
 import { FileTypes } from "@commons/file.ts";
 import { createFakeDb } from "./fixtures/fakeRemoteDb.ts";
@@ -18,7 +19,6 @@ const storage = await import("@src/services/storage.ts");
 
 const GB = 1024 ** 3;
 const db = createFakeDb();
-const realFetch = globalThis.fetch;
 const realNodeEnv = process.env.NODE_ENV;
 const SETTINGS = [
     "PREPROCESS_MODE",
@@ -26,10 +26,8 @@ const SETTINGS = [
     "PREPROCESS_MEMORY_RATIO",
     "REMOTE_WORKER_TOKEN",
     "NOTIFY_EMAIL_TO",
-    "EMAILJS_SERVICE_ID",
-    "EMAILJS_NOTIFY_TEMPLATE_ID",
-    "EMAILJS_PUBLIC_KEY",
-    "EMAILJS_PRIVATE_KEY",
+    "SMTP_HOST",
+    "SMTP_FROM",
 ];
 
 before(() => storage.ensureDirs());
@@ -44,7 +42,7 @@ beforeEach(() => {
 });
 afterEach(() => {
     db.restore();
-    globalThis.fetch = realFetch;
+    mock.restoreAll();
     process.env.NODE_ENV = realNodeEnv;
 });
 
@@ -160,28 +158,25 @@ test("the lab is emailed when a dataset starts waiting for the worker", async ()
     Object.assign(process.env, {
         PREPROCESS_MODE: "remote",
         NOTIFY_EMAIL_TO: "lab@example.org, boss@example.org",
-        EMAILJS_SERVICE_ID: "svc",
-        EMAILJS_NOTIFY_TEMPLATE_ID: "notice-template",
-        EMAILJS_PUBLIC_KEY: "pub",
-        EMAILJS_PRIVATE_KEY: "priv",
+        SMTP_HOST: "smtp.example.org",
+        SMTP_FROM: "viz@example.org",
     });
-    const sent: { template_id: string; template_params: { to_email: string; subject: string; message: string } }[] = [];
-    globalThis.fetch = (async (_url: string, init: { body: string }) => {
-        sent.push(JSON.parse(init.body));
-        return new Response("OK");
-    }) as unknown as typeof fetch;
+    const sent: { to: string; subject: string; text: string }[] = [];
+    mock.method(nodemailer, "createTransport", () => ({
+        sendMail: async (message: { to: string; subject: string; text: string }) => void sent.push(message),
+        close: () => {},
+    }));
     await upload("h1", "ok", 25 * GB);
     await processing.start("h1");
     await settled("h1");
     await new Promise((r) => setTimeout(r, 100)); // the notice is sent without being awaited
     assert.deepEqual(
-        sent.map((m) => m.template_params.to_email),
+        sent.map((m) => m.to),
         ["lab@example.org", "boss@example.org"]
     );
-    assert.equal(sent[0]!.template_id, "notice-template");
-    assert.match(sent[0]!.template_params.subject, /waiting for the large-memory worker/);
-    assert.match(sent[0]!.template_params.message, /Dataset h1/);
-    assert.match(sent[0]!.template_params.message, /25\.0 GB/);
+    assert.match(sent[0]!.subject, /waiting for the large-memory worker/);
+    assert.match(sent[0]!.text, /Dataset h1/);
+    assert.match(sent[0]!.text, /25\.0 GB/);
 });
 
 test("a notice that cannot be sent does not stop the dataset from waiting for the worker", async () => {
@@ -189,14 +184,15 @@ test("a notice that cannot be sent does not stop the dataset from waiting for th
     Object.assign(process.env, {
         PREPROCESS_MODE: "remote",
         NOTIFY_EMAIL_TO: "lab@example.org",
-        EMAILJS_SERVICE_ID: "svc",
-        EMAILJS_NOTIFY_TEMPLATE_ID: "notice-template",
-        EMAILJS_PUBLIC_KEY: "pub",
-        EMAILJS_PRIVATE_KEY: "priv",
+        SMTP_HOST: "smtp.example.org",
+        SMTP_FROM: "viz@example.org",
     });
-    globalThis.fetch = (async () => {
-        throw new Error("network down");
-    }) as typeof fetch;
+    mock.method(nodemailer, "createTransport", () => ({
+        sendMail: async () => {
+            throw new Error("network down");
+        },
+        close: () => {},
+    }));
     await upload("i1", "ok");
     await processing.start("i1");
     assert.equal((await settled("i1")).status, DatasetStatus.WAITING_FOR_LARGE_MEMORY);
