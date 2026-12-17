@@ -314,7 +314,7 @@ ordered_levels <- function(table, column, values) {
 # html/body: the parent sizes the iframe to the content, so the page itself never scrolls. .options-row lays out the option controls; the
 # rest paints the Update plots button, the chart width box and the label checkbox in the accent color.
 ACCENT <- "#103819"
-# Where the Help link under each chart points: the documentation page of the plot kind (the anchors are the lowercase kind, as in #umap)
+# Where the Help link under each chart points: the documentation page
 HELP_URL <- Sys.getenv(
   "HELP_URL",
   "https://docs.google.com/document/d/1VB1B6OtJmUqrp9LV7py-gPYMQm0WqmPKwHOjb4I01S0/edit?pli=1&tab=t.h5arv6ibis4c#heading=h.h1961yf13ari"

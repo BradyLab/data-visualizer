@@ -34,14 +34,6 @@ const AUTHORS = [
             { label: "GitHub", icon: "mdi-github", url: "https://github.com/lizwright06" },
         ],
     },
-    {
-        verbs: "With contributions",
-        name: "Future Coop",
-        links: [
-            { label: "LinkedIn", icon: "mdi-linkedin", url: "" },
-            { label: "GitHub", icon: "mdi-github", url: "" },
-        ],
-    },
     // {
     //     verbs: "Built, Mainainted, With contributions, etc",
     //     name: "Your name",
