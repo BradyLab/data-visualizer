@@ -78,15 +78,15 @@ services:
       PREPROCESS_MODE: ${PREPROCESS_MODE:-local}
       PREPROCESS_LOCAL_MEMORY: ${PREPROCESS_MEM_LIMIT:-24g}
       REMOTE_WORKER_TOKEN: ${REMOTE_WORKER_TOKEN:-}
-      # Who is told when a dataset waits for the worker (EmailJS template with to_email, subject and message)
+      # Who is told when a dataset waits for the worker
       NOTIFY_EMAIL_TO: ${NOTIFY_EMAIL_TO:-}
-      EMAILJS_NOTIFY_TEMPLATE_ID: ${EMAILJS_NOTIFY_TEMPLATE_ID:-}
-      # Invite emails; all four must be set for any to be sent (see backend-express/README.md)
-      EMAILJS_SERVICE_ID: ${EMAILJS_SERVICE_ID:-}
-      EMAILJS_TEMPLATE_ID: ${EMAILJS_TEMPLATE_ID:-}
-      EMAILJS_RESET_TEMPLATE_ID: ${EMAILJS_RESET_TEMPLATE_ID:-}
-      EMAILJS_PUBLIC_KEY: ${EMAILJS_PUBLIC_KEY:-}
-      EMAILJS_PRIVATE_KEY: ${EMAILJS_PRIVATE_KEY:-}
+      # Invite, password reset and notice emails; SMTP_HOST and SMTP_FROM must be set for any to be sent (see backend-express/README.md)
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_SECURE: ${SMTP_SECURE:-}
+      SMTP_FROM: ${SMTP_FROM:-}
     volumes:
       - ${DATA_DIR:-./data}:/data
     healthcheck:
