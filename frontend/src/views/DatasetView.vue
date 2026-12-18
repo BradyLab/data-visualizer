@@ -304,7 +304,7 @@ watch(
         <!-- Cover and optional preview image side by side under the button (also while the plot data is not ready) until the viewer
              opens. They share the width equally and wrap on narrow screens; an image the dataset does not have takes no space -->
         <div v-if="!viewerUrl" class="px-12 mb-2 image-row d-flex flex-wrap ga-4">
-                <DatasetImage
+            <DatasetImage
                 :dataset-id="datasetStore.currentDataset.id"
                 :type="FileTypes.COVER"
                 :alt="`Cover image for ${datasetStore.currentDataset.name}`"

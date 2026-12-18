@@ -142,10 +142,9 @@ export const content = async (req: Request, res: Response) => {
     // A token only opens the file it was issued for (if a newer version has replaced it since, the link no longer works)
     if (!file || (tokenInfo && tokenInfo.file !== file.id)) return res.status(404).json({ error: "File not found" });
     // Images are shown inline; everything else is sent as an attachment named after the original upload
-    const send =
-        isImageType(type)
-            ? res.sendFile.bind(res)
-            : (p: string, o: object, cb: (e?: Error) => void) => res.download(p, file.ogName, o, cb);
+    const send = isImageType(type)
+        ? res.sendFile.bind(res)
+        : (p: string, o: object, cb: (e?: Error) => void) => res.download(p, file.ogName, o, cb);
     send(storage.storedPath(file), { dotfiles: "allow", headers: { "Cache-Control": "private, no-cache" } }, (err?: Error) => {
         // The record exists but the file is gone from disk (or the client hung up, which needs no answer)
         if (err) {
