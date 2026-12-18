@@ -9,7 +9,8 @@
 #  - No second worker is submitted while one is queued or running (MAX_WORKERS, default 1, counts jobs named dv-worker, whoever started them).
 #  - A worker started this way gives its allocation back after WORKER_IDLE_SECONDS (default 300) without work, instead of the hour of a
 #    hand-started one. Both settings can go in ~/.dv-worker.env.
-#  - One log file, appended to (open-mode). Rotate it by hand. Try it first without submitting anything:  DRY_RUN=1 ./cluster-check.sh
+#  - One log file, appended to (open-mode); the second entry below keeps it short. Try the check first without submitting anything:
+#    DRY_RUN=1 ./cluster-check.sh
 #  - To pause: put a # in front of the schedule line. `scrontab -r` removes ALL your entries.
 
 #SCRON --job-name=dv-check
@@ -22,3 +23,18 @@
 #SCRON --output=<lab folder>/dv-worker/dv-check.log
 #SCRON --open-mode=append
 */15 * * * * <lab folder>/dv-worker/cluster-check.sh
+
+# Second entry, once a day at 03:07 (away from the quarter hours of the check): keeps dv-check.log to its last 10000 lines (cluster-trim-log.sh;
+# about two days, because the cluster adds a ~55 line summary after every job), trims its own log the same way, and deletes the dv-worker-<jobid>.out
+# and dv-test-<jobid>.out files older than 30 days (cluster-clean-logs.sh). Change the limits with MAX_LINES= and LOG_RETENTION_DAYS= in front.
+# Try them first:  DRY_RUN=1 ./cluster-clean-logs.sh   and   DRY_RUN=1 ./cluster-trim-log.sh dv-check.log
+#SCRON --job-name=dv-clean
+#SCRON --account=<account>
+#SCRON --partition=<partition>
+#SCRON --cpus-per-task=1
+#SCRON --mem=100M
+#SCRON --time=00:05:00
+#SCRON --chdir=<lab folder>/dv-worker
+#SCRON --output=<lab folder>/dv-worker/dv-clean.log
+#SCRON --open-mode=append
+7 3 * * * ./cluster-clean-logs.sh; ./cluster-trim-log.sh dv-check.log; ./cluster-trim-log.sh dv-clean.log
