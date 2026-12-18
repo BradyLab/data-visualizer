@@ -27,8 +27,8 @@ const noticeRecipients = () =>
 export const isNoticeConfigured = () => isEmailConfigured() && noticeRecipients().length > 0;
 
 /**
- * Sends one message, copied to `cc` if given. Port 465 uses implicit TLS; any other port starts plain and upgrades with STARTTLS when the server offers it
- * (override with SMTP_SECURE=true/false). SMTP_USER and SMTP_PASS are used for login when both are set. Throws if the server refuses.
+ * Sends one message, copied to `cc` if given. The connection upgrades with STARTTLS and is refused if the server does not offer it
+ * (requireTLS); set SMTP_SECURE=true for implicit TLS instead, which servers usually offer on port 465. SMTP_USER and SMTP_PASS are used for login when both are set. Throws if the server refuses.
  */
 const send = async (to: string, subject: string, text: string, cc?: string) => {
     const port = Number(process.env.SMTP_PORT) || 587;
@@ -101,7 +101,7 @@ export const sendPasswordResetEmail = async ({ name, email, password }: Password
             email,
             `BradyVision Password Reset - ${name}`,
             `Hello ${name},\n\n` +
-                `You are recieving this email because a password reset was requested for the account associated with ${email}. ` +
+                `You are receiving this email because a password reset was requested for the account associated with ${email}. ` +
                 `Please use the password below next time you log into BradyVision at ${process.env.FRONTEND_URL}.` +
                 `\n\nNEW PASSWORD: ${password}`
         );

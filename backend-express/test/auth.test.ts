@@ -131,13 +131,13 @@ const resetEnv = () => {
         SMTP_FROM: "viz@example.org",
     });
 };
-// Replaces the SMTP connection: records each message as { to, password } (the password is the line of the email text after "is:"), and fails if ok is false
+// Replaces the SMTP connection: records each message as { to, password } (the password follows "NEW PASSWORD: " in the email text), and fails if ok is false
 const mockSend = (ok: boolean) => {
     const sent: { to: string; password: string }[] = [];
     mock.method(nodemailer, "createTransport", () => ({
         sendMail: async (message: { to: string; text: string }) => {
             if (!ok) throw new Error("server refused");
-            sent.push({ to: message.to, password: /is:\n\n(.+)\n/.exec(message.text)?.[1] ?? "" });
+            sent.push({ to: message.to, password: /NEW PASSWORD: (.+)$/m.exec(message.text)?.[1] ?? "" });
         },
         close: () => {},
     }));

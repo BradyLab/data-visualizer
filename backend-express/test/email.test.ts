@@ -67,11 +67,11 @@ test("sendInviteEmail names the admin and the login page, with no password in it
     assert.equal(message.to, "new@example.com");
     assert.equal(message.from, "Viz <viz@example.org>");
     assert.equal(message.cc, "ada@example.com"); // the inviting admin is copied
-    assert.match(message.text, /Ada Admin \(ada@example\.com\)/);
+    assert.match(message.text, /reach out to Ada Admin at ada@example\.com/);
     assert.match(message.text, /https:\/\/viz\.example\.com/);
 });
 
-test("the SMTP settings reach nodemailer: STARTTLS on 587 by default, implicit TLS on 465, login only when both user and password are set", async () => {
+test("the SMTP settings reach nodemailer: STARTTLS is required and implicit TLS is used only with SMTP_SECURE=true, login only when both user and password are set", async () => {
     let sent = mockSmtp();
     await sendInviteEmail(invite);
     assert.deepEqual(
@@ -84,14 +84,16 @@ test("the SMTP settings reach nodemailer: STARTTLS on 587 by default, implicit T
         { host: "smtp.example.org", port: 587, secure: false, auth: undefined }
     );
     mock.restoreAll();
-    Object.assign(process.env, { SMTP_PORT: "465", SMTP_USER: "u", SMTP_PASS: "p" });
+    assert.equal(sent[0]!.options.requireTLS, true);
+    mock.restoreAll();
+    Object.assign(process.env, { SMTP_PORT: "465", SMTP_SECURE: "true", SMTP_USER: "u", SMTP_PASS: "p" });
     sent = mockSmtp();
     await sendInviteEmail(invite);
     assert.equal(sent[0]!.options.port, 465);
     assert.equal(sent[0]!.options.secure, true);
     assert.deepEqual(sent[0]!.options.auth, { user: "u", pass: "p" });
     mock.restoreAll();
-    process.env.SMTP_SECURE = "false";
+    process.env.SMTP_SECURE = "false"; // false means STARTTLS, not implicit TLS
     sent = mockSmtp();
     await sendInviteEmail(invite);
     assert.equal(sent[0]!.options.secure, false);

@@ -31,7 +31,7 @@ npm run dev               # tsx watch, http://localhost:3001
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD` | PostgreSQL connection (all required) |
 | `DEFAULT_PASSWORD` | Password given to seeded users until they change it (invited users get a random temporary password) |
 | `SMTP_HOST`, `SMTP_FROM` | Optional. The SMTP server and the From address (e.g. `Data Visualizer <viz@example.org>`) for all emails; both are needed, otherwise no email is sent. See [Invite emails](#invite-emails) |
-| `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` | Optional. Port (default `587`, STARTTLS), `true`/`false` for implicit TLS (default: on only for port `465`), and the login, used only when both user and password are set |
+| `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` | Optional. Port (default `587`, STARTTLS), `true` for implicit TLS, as usually offered on port `465` (default: STARTTLS, which is required), and the login, used only when both user and password are set |
 | `EMAIL_DISABLED` | Optional. `true` sends no email even if SMTP is configured. It is also off whenever `NODE_ENV=test`; `npm test` and the e2e stack both set this so tests never contact a real mail server |
 | `TRUST_PROXY` | Optional. Number of reverse proxies in front of the server (`1` behind Caddy in `docker-compose.prod.yml`). Needed in production so the login and websocket rate limits see each client's own address; leave unset when there is no proxy. Only a count is accepted, and the proxy must overwrite any `X-Forwarded-For` a client sends |
 | `JWT_SECRET` | Signing secret for login tokens; the server refuses to start without it |

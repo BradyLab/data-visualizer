@@ -17,7 +17,7 @@ declare global {
             // Password given to seeded users until they change it (invited users get a random temporary password instead)
             DEFAULT_PASSWORD: string;
             // SMTP server for the invite, password reset and notice emails; invites are still created, but no email is sent, unless SMTP_HOST and SMTP_FROM are set.
-            // SMTP_PORT defaults to 587 (STARTTLS), SMTP_SECURE ("true"/"false") to true only on port 465, and login is used only when SMTP_USER and SMTP_PASS are both set
+            // SMTP_PORT defaults to 587 (STARTTLS), SMTP_SECURE to implicit TLS only when it is "true" (otherwise STARTTLS, which is required), and login is used only when SMTP_USER and SMTP_PASS are both set
             SMTP_HOST?: string;
             SMTP_PORT?: string;
             SMTP_SECURE?: string;
