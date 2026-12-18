@@ -48,14 +48,12 @@ export const parseMetadata = (metadata: Record<string, string | null | undefined
     if (updates) fields.updates = updates;
     const invalid = service.validateFileFields(fields);
     if (invalid) return invalid;
-    // The extension (and for covers the size) must fit the file type; mime types are not checked since tus does not carry them
+    // The extension (and for covers, previews and tissue maps the size) must fit the file type; mime types are not checked since tus does not carry them
     const allowed = storage.ALLOWED_EXTENSIONS[fields.type];
     if (!allowed.includes(storage.extensionOf(fields.ogName)))
         return `A ${fields.type} file must have one of these extensions: ${allowed.join(", ")}`;
-    if (fields.type === FileTypes.COVER && size > storage.MAX_COVER_BYTES)
-        return `A COVER file must be at most ${storage.MAX_COVER_BYTES / 1024 / 1024} MB`;
-    if (fields.type === FileTypes.TISSUE_PLOT && size > storage.MAX_TISSUE_PLOT_BYTES)
-        return `A TISSUE_PLOT file must be at most ${storage.MAX_TISSUE_PLOT_BYTES / 1024 / 1024} MB`;
+    const maxBytes = storage.MAX_BYTES[fields.type];
+    if (maxBytes !== undefined && size > maxBytes) return `A ${fields.type} file must be at most ${maxBytes / 1024 / 1024} MB`;
     // Update notes are only collected for RDS files
     if (fields.updates && fields.type !== FileTypes.RDS) return "updates are only allowed on RDS files";
     return fields;

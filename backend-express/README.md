@@ -35,7 +35,7 @@ npm run dev               # tsx watch, http://localhost:3001
 | `TRUST_PROXY` | Optional. Number of reverse proxies in front of the server (`1` behind Caddy in `docker-compose.prod.yml`). Needed in production so the login and websocket rate limits see each client's own address; leave unset when there is no proxy. Only a count is accepted, and the proxy must overwrite any `X-Forwarded-For` a client sends |
 | `JWT_SECRET` | Signing secret for login tokens; the server refuses to start without it |
 | `JWT_EXPIRES_IN` | Token lifetime, e.g. `8h` |
-| `UPLOAD_DIR` | Where uploads are stored (default `/data/uploads`); `rds/`, `cover/`, `tissue/` and `tmp/` are created inside |
+| `UPLOAD_DIR` | Where uploads are stored (default `/data/uploads`); `rds/`, `cover/`, `preview/`, `tissue/` and `tmp/` are created inside |
 | `UPLOAD_MAX_BYTES` | Largest accepted upload (default 30 GiB) |
 | `SHINY_URL`, `SHINY_SECRET` | Internal URL of the Shiny server and the secret shared with it. Without both, the viewer is disabled (`POST /datasets/:id/viewer` answers 503). Use the same `SHINY_SECRET` for Shiny; see [`../shiny/README.md`](../shiny/README.md) |
 | `VIEWER_TICKET_EXPIRES_IN`, `VIEWER_SESSION_EXPIRES_IN` | Lifetime of the one-time viewer ticket (default `60s`) and of the viewer cookie session (default `1h`) |
@@ -117,7 +117,7 @@ All routes are under `/api/<resource>`; resource names come from `commons/genera
 | `users` | CRUD (admin only), `GET /names` (admins and lab members), users can read and rename themselves |
 | `datasets` | `GET /` and `GET /:id` and `GET /byURL/:url` (guests see public ones), create (admin/lab member), update (EDIT), delete (OWNER), `POST /:id/viewer` (viewer ticket, needs VIEW; 409 unless the dataset is `READY`), `POST /:id/reprocess` (rebuild plot data, EDIT) |
 | `permissions` | Grant/change/revoke a user's access to a dataset (OWNER), `byUser`, `byDataset` |
-| `files` | List/get/update/delete, `GET /current/:datasetId/:type/content` to download, `POST .../download-token` for browser downloads. Covers are visible with VIEW access; the records and bytes of data files (`.rds`, tissue map) need DOWNLOAD, so listing as a VIEW-only user returns just the cover and the live `file:uploaded` / `file:removed` events for data files go only to users who may download |
+| `files` | List/get/update/delete, `GET /current/:datasetId/:type/content` to download, `POST .../download-token` for browser downloads. Covers and previews are visible with VIEW access; the records and bytes of data files (`.rds`, tissue map) need DOWNLOAD, so listing as a VIEW-only user returns just the cover and the live `file:uploaded` / `file:removed` events for data files go only to users who may download |
 | `files/upload` | tus endpoint for resumable uploads (metadata: `dataset_id`, `type`, `filename`, optional `version`, `updates`) |
 | `activities` | Read-only activity log (admin, or a user's own) |
 | `worker` | The large-memory worker's routes, not for browsers: `GET /waiting` (how many jobs could be claimed, changes nothing), `POST /claim`, `GET /jobs/:id/rds`, `POST /jobs/:id/heartbeat`, `PUT /jobs/:id/files/:name`, `POST /jobs/:id/complete`, `POST /jobs/:id/fail`. They need `Authorization: Bearer <REMOTE_WORKER_TOKEN>` (503 while it is unset, 401 if wrong, failed attempts rate limited) and answer 410 when a job is no longer active. See [Large-memory worker](#large-memory-worker). Needs migration 08 |
@@ -129,7 +129,7 @@ Authentication is a `Bearer` JWT from `/auth/login`. Users in the `INVITED` stat
 ## Things worth knowing
 
 - **Access control** is centralized in `services/access.ts`. A dataset a caller cannot see returns `404`, not `403`, so private datasets are not revealed.
-- **File storage:** files live on disk as `<UPLOAD_DIR>/{rds,cover,tissue}/<dataset_id>_<TYPE>_v<version>.<ext>`; the `Files` row is the source of truth. Only the current version is kept on disk. RDS files must be `.rds`; covers are images up to 25 MB; tissue maps (`TISSUE_PLOT`) are `.csv` files up to 50 MB.
+- **File storage:** files live on disk as `<UPLOAD_DIR>/{rds,cover,preview,tissue}/<dataset_id>_<TYPE>_v<version>.<ext>`; the `Files` row is the source of truth. Only the current version is kept on disk. RDS files must be `.rds`; covers and previews (`PREVIEW`, shown on the dataset page until the plots are opened) are images up to 25 MB; tissue maps (`TISSUE_PLOT`) are `.csv` files up to 50 MB.
 - **Uploads** go to `<UPLOAD_DIR>/tmp` first and are moved into place once complete. Unfinished uploads expire after 48 hours and are swept hourly. Node's request/socket timeouts are disabled so multi-GB uploads are not cut off.
 - **Processing:** a finished `.rds` upload sets the dataset's `status` to `PROCESSING` and queues one R job at a time (in-process `Rscript`, or the worker container when `PREPROCESS_SPOOL_DIR` is set). It ends `READY` or `FAILED` (with `statusMessage`), or waits as `WAITING_FOR_LARGE_MEMORY` (below); unfinished jobs are re-queued on restart. Details in [`../shiny/README.md`](../shiny/README.md).
 - **Shiny viewer:** the frontend gets a short-lived ticket, opens `/shiny/<url>?viewer_ticket=...` in an iframe, and the proxy swaps it for a cookie session, re-checking dataset access. WebSocket upgrades are authorized in `index.ts`. Shiny only trusts a `?ctx=` value signed with `SHINY_SECRET`.

@@ -21,7 +21,7 @@ import {
     SessionRevokedReason,
 } from "@commons/socket.ts";
 import type { IActivity } from "@commons/activity.ts";
-import { FileTypes, type IFile } from "@commons/file.ts";
+import { isImageType, type FileTypes, type IFile } from "@commons/file.ts";
 import { PermissionOptions, type IPermission } from "@commons/permissions.ts";
 import type { IUser } from "@commons/user.ts";
 
@@ -231,8 +231,8 @@ export const emitActivity = (activity: IActivity) =>
         s.to(socketRooms.ADMIN).emit(SocketEvent.ACTIVITY_CREATED, { activity });
     });
 
-// Who hears about a file: everyone who may see the dataset for its cover (the cover is shown to all of them), but only those who may
-// download from it for a data file, since the REST API shows the record of a data file to no one else either (see controllers/file.ts)
+// Who hears about a file: everyone who may see the dataset for an image (cover, preview: shown to all of them), but only those who may
+// download from it for a data file (RDS, tissue map), since the REST API shows the record of a data file to no one else either (see controllers/file.ts)
 const toFileAudience = async <E extends SocketEvent.FILE_UPLOADED | SocketEvent.FILE_REMOVED>(
     server: AppServer,
     dataset: Pick<IDataset, "id" | "owner" | "visibility">,
@@ -240,7 +240,7 @@ const toFileAudience = async <E extends SocketEvent.FILE_UPLOADED | SocketEvent.
     event: E,
     ...args: Parameters<ServerToClientEvents[E]>
 ) => {
-    if (type === FileTypes.COVER) return toDatasetAudience(server, dataset, event, ...args);
+    if (isImageType(type)) return toDatasetAudience(server, dataset, event, ...args);
     const rooms = await privateRooms(dataset, [PermissionOptions.DOWNLOAD, PermissionOptions.EDIT]);
     (server.to(rooms).emit as (event: E, ...args: Parameters<ServerToClientEvents[E]>) => void)(event, ...args);
 };
