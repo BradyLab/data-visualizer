@@ -2,7 +2,7 @@
 // and the Generate Plots flow with the Shiny iframe (the stores, API and router are mocked)
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AxiosError } from "axios";
-import { nextTick } from "vue";
+import { nextTick, ref } from "vue";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createVuetify } from "vuetify";
 import { DatasetStatus, DatasetVisibility, type IDataset } from "@commons/dataset";
@@ -24,7 +24,7 @@ const h = vi.hoisted(() => ({
         canEdit: ReturnType<typeof vi.fn>;
         canDownload: ReturnType<typeof vi.fn>;
     },
-    files: null as unknown as { downloading: boolean; downloadRds: ReturnType<typeof vi.fn> },
+    files: null as unknown as { downloading: boolean; downloadRds: ReturnType<typeof vi.fn>; imageUrl: ReturnType<typeof vi.fn> },
 }));
 vi.mock("vue-router", async () => {
     const { reactive } = await import("vue");
@@ -48,7 +48,7 @@ vi.mock("@src/stores/permission", async () => {
 });
 vi.mock("@src/stores/file", async () => {
     const { reactive } = await import("vue");
-    h.files = reactive({ downloading: false, downloadRds: vi.fn() });
+    h.files = reactive({ downloading: false, downloadRds: vi.fn(), imageUrl: vi.fn() });
     return { useFileStore: () => h.files };
 });
 
@@ -371,11 +371,30 @@ describe("preview image", () => {
     const preview = (wrapper: Wrapper) => wrapper.find('.image[data-type="PREVIEW"]');
     const cover = (wrapper: Wrapper) => wrapper.find('.image[data-type="COVER"]');
 
+    // The preview image component loads the image into the file store; the page asks the store whether there is one. A ref stands in for
+    // the store's reactive cache (undefined: not loaded, null: none), so the page reacts when it changes
+    const previewUrl = ref<string | null | undefined>();
+    const withPreview = (url: string | null | undefined = "blob:p") => {
+        previewUrl.value = url;
+        h.files.imageUrl.mockImplementation((_id: string, type: string) => (type === "PREVIEW" ? previewUrl.value : undefined));
+    };
+
     it("shows the cover and the preview side by side in one row", async () => {
+        withPreview();
         const wrapper = await render();
         expect(cover(wrapper).attributes("data-id")).toBe("d1");
         expect(cover(wrapper).element.parentElement).toBe(preview(wrapper).element.parentElement);
         expect(cover(wrapper).element.parentElement!.classList).toContain("d-flex");
+    });
+
+    it("shows the cover only when the dataset also has a preview", async () => {
+        withPreview(null);
+        const wrapper = await render();
+        expect(preview(wrapper).exists()).toBe(true);
+        expect(cover(wrapper).exists()).toBe(false);
+        previewUrl.value = "blob:p";
+        await flushPromises();
+        expect(cover(wrapper).exists()).toBe(true);
     });
 
     it("shows the dataset's preview image under the Generate Plots button", async () => {
@@ -393,6 +412,7 @@ describe("preview image", () => {
     });
 
     it("disappears (with the cover) when the viewer is opened, and comes back when the data stops being ready", async () => {
+        withPreview();
         h.datasets.getViewerUrl.mockResolvedValue("/shiny/root-atlas/?viewer_ticket=t");
         const wrapper = await render();
         await button(wrapper, "Generate Plots")!.trigger("click");

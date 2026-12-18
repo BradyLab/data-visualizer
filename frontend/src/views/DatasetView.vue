@@ -97,6 +97,8 @@ watch(
     }
 );
 
+// True once the dataset's preview image has loaded and exists (the cover is only shown next to a preview)
+const hasPreview = computed(() => !!fileStore.imageUrl(datasetStore.currentDataset?.id ?? "", FileTypes.PREVIEW));
 // Plots can only be shown once the server has built the plot data from the uploaded file
 const plotsReady = computed(() => datasetStore.currentDataset?.status === DatasetStatus.READY);
 // If the plot data stops being ready (e.g. a new upload is processed) the viewer closes (the backend ends its access too); forget its URL
@@ -301,9 +303,9 @@ watch(
             >
         </div>
 
-        <!-- Cover and optional preview image side by side under the button (also while the plot data is not ready) until the viewer
-             opens. They share the width equally and wrap on narrow screens; an image the dataset does not have takes no space -->
-        <div v-if="!viewerUrl" class="px-12 mb-2 image-row d-flex flex-wrap ga-4">
+        <!-- Optional preview image under the button (also while the plot data is not ready) until the viewer opens. The cover is shown
+             next to it, but only for a dataset that has a preview. They share the width equally and wrap on narrow screens -->
+        <div v-if="!viewerUrl && hasPreview" class="px-12 mb-2 image-row d-flex flex-wrap ga-4">
             <DatasetImage
                 :dataset-id="datasetStore.currentDataset.id"
                 :type="FileTypes.COVER"
