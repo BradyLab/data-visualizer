@@ -97,8 +97,18 @@ watch(
     }
 );
 
-// True once the dataset's preview image has loaded and exists (the cover is only shown next to a preview)
-const hasPreview = computed(() => !!fileStore.imageUrl(datasetStore.currentDataset?.id ?? "", FileTypes.PREVIEW));
+// The dataset's preview image URL in the file store cache (undefined until loaded, null when it has none). The image row below is only
+// shown for a dataset with a preview, so the page asks for the preview itself (the image components only mount once it exists), and
+// again when the cached one was dropped (a new upload, or a login change). A failed request is ignored: no preview is shown
+const previewUrl = computed(() => fileStore.imageUrl(datasetStore.currentDataset?.id ?? "", FileTypes.PREVIEW));
+const hasPreview = computed(() => !!previewUrl.value);
+watch(
+    [() => datasetStore.currentDataset?.id, previewUrl],
+    ([id]) => {
+        if (id && previewUrl.value === undefined) fileStore.loadImage(id, FileTypes.PREVIEW).catch(() => {});
+    },
+    { immediate: true }
+);
 // Plots can only be shown once the server has built the plot data from the uploaded file
 const plotsReady = computed(() => datasetStore.currentDataset?.status === DatasetStatus.READY);
 // If the plot data stops being ready (e.g. a new upload is processed) the viewer closes (the backend ends its access too); forget its URL
