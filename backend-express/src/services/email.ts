@@ -7,7 +7,6 @@ const SEND_TIMEOUT_MS = 10_000;
 export interface InviteEmail {
     name: string;
     email: string;
-    // The admin who sent the invite; named in the email text
     invitedBy: { name: string; email: string };
 }
 
@@ -33,11 +32,12 @@ export const isNoticeConfigured = () => isEmailConfigured() && noticeRecipients(
  */
 const send = async (to: string, subject: string, text: string, cc?: string) => {
     const port = Number(process.env.SMTP_PORT) || 587;
-    const secure = process.env.SMTP_SECURE ? process.env.SMTP_SECURE === "true" : port === 465;
+    const secure = process.env.SMTP_SECURE === "true";
     const transport = nodemailer.createTransport({
         host: process.env.SMTP_HOST,
         port,
         secure,
+        requireTLS: true,
         auth:
             process.env.SMTP_USER && process.env.SMTP_PASS
                 ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
@@ -67,8 +67,8 @@ export const sendInviteEmail = async ({ name, email, invitedBy }: InviteEmail) =
             email,
             `${name} - BradyVision Invitation`,
             `Welcome, ${name}!\n\n` +
-                `You have received an invite to BradyVision, the Brady Lab's single cell data visualizer. Please visit ${process.env.FRONTEND_URL} to log in.` +
-                `${invitedBy.name} will give you your temporary password separately. You will be asked to change it the first time you log in.` +
+                `You have received an invite to BradyVision, the Brady Lab's single cell data visualizer. Please visit ${process.env.FRONTEND_URL} to log in.\n\n` +
+                `${invitedBy.name} will give you your temporary password separately. You will be asked to change it the first time you log in. ` +
                 `If you have any questions, please reach out to ${invitedBy.name} at ${invitedBy.email}.`,
             invitedBy.email // the inviting admin is copied, so they see it went out and can reply-all
         );
@@ -101,9 +101,9 @@ export const sendPasswordResetEmail = async ({ name, email, password }: Password
             email,
             `BradyVision Password Reset - ${name}`,
             `Hello ${name},\n\n` +
-                `You are recieving this email because a password reset was requested for the account associated with ${email}.` + 
+                `You are recieving this email because a password reset was requested for the account associated with ${email}. ` + 
                 `Please use the password below next time you log into BradyVision at ${process.env.FRONTEND_URL}.` +
-                `NEW PASSWORD: ${password}`
+                `\n\nNEW PASSWORD: ${password}`
         );
         console.log("[EMAIL SERVICE] Password reset email sent successfully");
         return true;
