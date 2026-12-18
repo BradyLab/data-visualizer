@@ -313,6 +313,16 @@ test("someone who may only view a dataset sees its cover record but nothing abou
     assert.equal((await call(file.get, external, { params: { id: "f3" } })).statusCode, 403);
 });
 
+test("someone who may only view a dataset sees its preview record and may read its bytes, but not those of a data file", async () => {
+    const preview = { ...cover, id: "f4", type: FileTypes.PREVIEW, ogName: "p.png" };
+    files.push(preview, rds);
+    permissions.push({ user_id: "ext", dataset_id: "priv", perm: PermissionOptions.VIEW });
+    const list = await call(file.listByDataset, external, { params: { datasetId: "priv" } });
+    assert.deepEqual((list.body as { id: string }[]).map((f) => f.id), ["f4"]);
+    assert.equal((await call(file.get, external, { params: { id: "f4" } })).statusCode, 200);
+    assert.equal((await call(file.get, external, { params: { id: "f2" } })).statusCode, 403);
+});
+
 test("a guest on a public dataset is held to the same rule, and downloaders see every file", async () => {
     files.push({ ...cover, dataset_id: "pub" }, { ...rds, dataset_id: "pub" });
     const ids = (res: { body: unknown }) => (res.body as { id: string }[]).map((f) => f.id);

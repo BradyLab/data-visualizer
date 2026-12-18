@@ -136,7 +136,7 @@ test("invalid metadata is refused before any bytes are accepted", async () => {
     assert.match(await refused({ type: "RDS", filename: "a.rds" }), /dataset_id is required/);
     assert.match(await refused({ ...good, filename: "a.csv" }), /must have one of these extensions/);
     assert.match(await refused({ ...good, type: "NOPE" }), /type must be one of/);
-    assert.match(await refused({ ...good, type: "COVER", filename: "a.png" }, storage.MAX_COVER_BYTES + 1), /at most/);
+    assert.match(await refused({ ...good, type: "COVER", filename: "a.png" }, storage.MAX_IMAGE_BYTES + 1), /at most/);
     assert.match(
         await refused({ ...good, type: "COVER", filename: "a.png", updates: "notes" }),
         /updates are only allowed on RDS files/

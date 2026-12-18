@@ -309,6 +309,17 @@ test("a cover's upload and removal still reach everyone who may see the dataset"
     assert.deepEqual(fileCounts(all, SocketEvent.FILE_UPLOADED), { admin: 1, lab: 1, owner: 1, shared: 1, other: 1 });
 });
 
+test("a preview's upload and removal reach everyone who may see the dataset, like the cover's", async () => {
+    standardUsers();
+    const all = await everyone();
+    await emitFileUploaded(fileOf(FileTypes.PREVIEW));
+    await emitFileRemoved(fileOf(FileTypes.PREVIEW));
+    await settle();
+    const expected = { admin: 1, lab: 1, owner: 1, shared: 1, other: 0 };
+    assert.deepEqual(fileCounts(all, SocketEvent.FILE_UPLOADED), expected);
+    assert.deepEqual(fileCounts(all, SocketEvent.FILE_REMOVED), expected);
+});
+
 test("the activity log is for admins only", async () => {
     standardUsers();
     const all = await everyone();

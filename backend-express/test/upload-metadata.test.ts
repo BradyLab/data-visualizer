@@ -55,8 +55,12 @@ test("parseMetadata checks the extension against the file type", () => {
 
 test("parseMetadata limits the size of covers and tissue maps", () => {
     const cover = meta({ type: FileTypes.COVER, filename: "c.png" });
-    assert.equal(typeof parseMetadata(cover, storage.MAX_COVER_BYTES), "object");
-    assert.match(parseMetadata(cover, storage.MAX_COVER_BYTES + 1) as string, /at most 25 MB/);
+    assert.equal(typeof parseMetadata(cover, storage.MAX_IMAGE_BYTES), "object");
+    assert.match(parseMetadata(cover, storage.MAX_IMAGE_BYTES + 1) as string, /at most 25 MB/);
+    const preview = meta({ type: FileTypes.PREVIEW, filename: "p.webp" });
+    assert.equal(typeof parseMetadata(preview, storage.MAX_IMAGE_BYTES), "object");
+    assert.match(parseMetadata(preview, storage.MAX_IMAGE_BYTES + 1) as string, /PREVIEW file must be at most 25 MB/);
+    assert.match(parseMetadata(meta({ type: FileTypes.PREVIEW, filename: "p.csv" }), 1) as string, /extensions/);
     const tissue = meta({ type: FileTypes.TISSUE_PLOT, filename: "map.csv" });
     assert.equal(typeof parseMetadata(tissue, storage.MAX_TISSUE_PLOT_BYTES), "object");
     assert.match(parseMetadata(tissue, storage.MAX_TISSUE_PLOT_BYTES + 1) as string, /at most 50 MB/);
