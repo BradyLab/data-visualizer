@@ -101,7 +101,7 @@ export const sendPasswordResetEmail = async ({ name, email, password }: Password
             email,
             `BradyVision Password Reset - ${name}`,
             `Hello ${name},\n\n` +
-                `You are recieving this email because a password reset was requested for the account associated with ${email}. ` + 
+                `You are recieving this email because a password reset was requested for the account associated with ${email}. ` +
                 `Please use the password below next time you log into BradyVision at ${process.env.FRONTEND_URL}.` +
                 `\n\nNEW PASSWORD: ${password}`
         );

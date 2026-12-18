@@ -23,7 +23,7 @@ declare global {
             SMTP_SECURE?: string;
             SMTP_USER?: string;
             SMTP_PASS?: string;
-            SMTP_SECURITY?: string,
+            SMTP_SECURITY?: string;
             // The From address of every email, e.g. "Data Visualizer <viz@example.org>"
             SMTP_FROM?: string;
             // Who is emailed when a dataset is waiting for the worker (comma separated; use a shared lab mailbox)
