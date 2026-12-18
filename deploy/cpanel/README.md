@@ -66,7 +66,7 @@ must show each visitor's own address, not 172.x. If it shows 172.x for everybody
       docker compose -f docker-compose.prod.yml exec -e ADMIN_EMAIL=you@example.org -e ADMIN_NAME="Your Name" backend npm run admin:create
 
   It prints the password once: copy it, log in, and the app asks for a new one. Running it again changes nothing, so a lost password is not
-  recovered this way: use "Forgot password?" on the login page (needs EmailJS), or delete the user row in Postgres and run the command again.
+  recovered this way: use "Forgot password?" on the login page (needs the SMTP settings), or delete the user row in Postgres and run the command again.
   Everyone else is invited from the app by this admin.
 - Nightly image updates: the timer in `deploy/` (see the header of `data-visualizer-update.service`); nothing changes for cPanel.
 

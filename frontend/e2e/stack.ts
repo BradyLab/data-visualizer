@@ -25,7 +25,7 @@ export const BACKEND_ENV = {
   JWT_SECRET: 'e2e-only-secret',
   JWT_EXPIRES_IN: '8h',
   UPLOAD_DIR,
-  // The backend loads .env, which may hold real EmailJS keys; e2e must never send real invite emails
+  // The backend loads .env, which may hold real SMTP settings; e2e must never send real emails
   EMAIL_DISABLED: 'true',
 }
 

@@ -2,6 +2,7 @@
 import { test, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import jwt from "jsonwebtoken";
+import nodemailer from "nodemailer";
 import * as service from "@src/services/auth.ts";
 import * as controller from "@src/controllers/auth.ts";
 import * as email from "@src/services/email.ts";
@@ -126,18 +127,20 @@ test("changePassword changes nothing when the old password is wrong or the user 
 const resetEnv = () => {
     process.env.NODE_ENV = "development";
     Object.assign(process.env, {
-        EMAILJS_SERVICE_ID: "s",
-        EMAILJS_RESET_TEMPLATE_ID: "r",
-        EMAILJS_PUBLIC_KEY: "p",
-        EMAILJS_PRIVATE_KEY: "k",
+        SMTP_HOST: "smtp.example.org",
+        SMTP_FROM: "viz@example.org",
     });
 };
+// Replaces the SMTP connection: records each message as { to, password } (the password follows "NEW PASSWORD: " in the email text), and fails if ok is false
 const mockSend = (ok: boolean) => {
-    const sent: Record<string, string>[] = [];
-    mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
-        sent.push(JSON.parse(init.body as string).template_params);
-        return new Response("", { status: ok ? 200 : 500 });
-    });
+    const sent: { to: string; password: string }[] = [];
+    mock.method(nodemailer, "createTransport", () => ({
+        sendMail: async (message: { to: string; text: string }) => {
+            if (!ok) throw new Error("server refused");
+            sent.push({ to: message.to, password: /NEW PASSWORD: (.+)$/m.exec(message.text)?.[1] ?? "" });
+        },
+        close: () => {},
+    }));
     return sent;
 };
 
@@ -149,8 +152,8 @@ test("resetPassword emails a new password, stores its hash, sets the user to inv
     const sent = mockSend(true);
     assert.deepEqual(await service.resetPassword(" A@B.org "), { id: "u1", previousStatus: UserStatus.ACTIVE });
     assert.equal(sent.length, 1);
-    assert.equal(sent[0]?.user_email, "a@b.org");
-    assert.ok(await service.verifyPassword(sent[0]?.new_password ?? "", user.password as string));
+    assert.equal(sent[0]?.to, "a@b.org");
+    assert.ok(await service.verifyPassword(sent[0]?.password ?? "", user.password as string));
     assert.equal(user.status, UserStatus.INVITED);
     assert.notEqual(service.verifyToken(oldToken)?.pv, service.passwordVersion(user.password as string));
     process.env.NODE_ENV = "test";
