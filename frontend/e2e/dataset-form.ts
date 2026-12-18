@@ -23,3 +23,12 @@ export const pickUmapOnly = (page: Page) => pickPlot(page, DatasetPlots.UMAP)
 /** Picks a tissue map in the form's upload box */
 export const attachTissueMap = (page: Page, buffer: Buffer = TISSUE_MAP) =>
   page.locator('input[type="file"][accept=".csv"]').setInputFiles({ name: 'map.csv', mimeType: 'text/csv', buffer })
+
+// The cover and the preview pickers both accept images, so they are told apart by their order in the form (the cover comes first)
+const imageInputs = (page: Page) => page.locator('input[type="file"][accept="image/*"]')
+
+/** The cover photo's upload box */
+export const coverInput = (page: Page) => imageInputs(page).first()
+
+/** The preview image's upload box */
+export const previewInput = (page: Page) => imageInputs(page).nth(1)

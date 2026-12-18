@@ -50,6 +50,7 @@ const dataset = ref<IDataset>({
 // Files picked for upload; they are sent after the dataset is saved. v-file-upload may hand back a single file, a list or nothing
 type Picked = File | File[] | undefined;
 const coverFile = ref<Picked>();
+const previewFile = ref<Picked>();
 const rdsFile = ref<Picked>();
 const tissueMapFile = ref<Picked>();
 const firstFile = (picked: Picked) => (Array.isArray(picked) ? (picked[0] ?? null) : (picked ?? null));
@@ -193,6 +194,7 @@ const hasUnsavedChanges = computed(
     () =>
         snapshot(dataset.value) !== baseline.value ||
         firstFile(coverFile.value) !== null ||
+        firstFile(previewFile.value) !== null ||
         firstFile(rdsFile.value) !== null ||
         firstFile(tissueMapFile.value) !== null ||
         rdsUpdates.value.trim() !== ""
@@ -242,6 +244,9 @@ async function save() {
             const cover = firstFile(coverFile.value);
             if (cover) await fileStore.uploadFile(saved.id, FileTypes.COVER, cover);
             coverFile.value = undefined;
+            const preview = firstFile(previewFile.value);
+            if (preview) await fileStore.uploadFile(saved.id, FileTypes.PREVIEW, preview);
+            previewFile.value = undefined;
             // The tissue map goes before the .rds: a finished .rds upload starts the (memory-hungry) processing job on the server
             const tissueMap = firstFile(tissueMapFile.value);
             if (tissueMap) await fileStore.uploadFile(saved.id, FileTypes.TISSUE_PLOT, tissueMap);
@@ -389,13 +394,26 @@ async function confirmDelete() {
             class="mb-8 mx-4"
         ></v-select>
 
-        <!-- Cover photo and .rds file uploads (the tissue map upload follows) -->
+        <!-- Cover photo, preview image and .rds file uploads (the tissue map upload follows) -->
         <v-row class="mx-4">
             <v-file-upload
                 v-model="coverFile"
                 density="compact"
                 title="Upload Cover Photo"
                 aria-label="Upload Cover Photo"
+                accept="image/*"
+                clearable
+                :multiple="false"
+                hide-details
+            ></v-file-upload>
+        </v-row>
+        <!-- Optional preview image, shown under the Generate Plots button until the plots are opened -->
+        <v-row class="mx-4">
+            <v-file-upload
+                v-model="previewFile"
+                density="compact"
+                title="Upload Preview Image (shown on dataset page)"
+                aria-label="Upload Preview Image"
                 accept="image/*"
                 clearable
                 :multiple="false"

@@ -215,14 +215,15 @@ describe("EditDatasetView: creating", () => {
         expect(fn("user", "fetchUsers")).toHaveBeenCalled();
     });
 
-    it("creates the dataset, then uploads the cover, the tissue map and the .rds in that order, and opens the page", async () => {
+    it("creates the dataset, then uploads the cover, the preview, the tissue map and the .rds in that order, and opens the page", async () => {
         const wrapper = mountView();
         await nameInput(wrapper).setValue("  Atlas  ");
         await wrapper.find('input[placeholder="Add DOI link here"]').setValue(" 10.1/x ");
         await wrapper.find('input[placeholder="Add attribution here"]').setValue(" Lab ");
         await wrapper.find("textarea").setValue("Described");
-        const [cover, map, rds] = [file("c.png"), file("m.csv"), file("d.rds")];
+        const [cover, preview, map, rds] = [file("c.png"), file("p.png"), file("m.csv"), file("d.rds")];
         pick(wrapper, "Cover", cover);
+        pick(wrapper, "Preview", preview);
         pick(wrapper, "Tissue Map", map);
         pick(wrapper, "Upload .rds", [rds]);
         await nextTick();
@@ -244,6 +245,7 @@ describe("EditDatasetView: creating", () => {
         });
         expect(fn("file", "uploadFile").mock.calls).toEqual([
             ["new-id", FileTypes.COVER, cover],
+            ["new-id", FileTypes.PREVIEW, preview],
             ["new-id", FileTypes.TISSUE_PLOT, map],
             ["new-id", FileTypes.RDS, rds, ""],
         ]);

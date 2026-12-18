@@ -6,7 +6,12 @@ export enum FileTypes {
     COVER = "COVER",
     RDS = "RDS",
     TISSUE_PLOT = "TISSUE_PLOT",
+    PREVIEW = "PREVIEW",
 }
+
+// The file types that are images shown on the dataset pages: readable by anyone who may view the dataset and served inline
+export const IMAGE_TYPES: readonly FileTypes[] = [FileTypes.COVER, FileTypes.PREVIEW];
+export const isImageType = (type: FileTypes) => IMAGE_TYPES.includes(type);
 
 // A file record as stored in the Files table
 export interface IFile {

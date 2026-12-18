@@ -9,7 +9,7 @@ import { PermissionOptions } from "@commons/permissions.ts";
 import { UserRoles, UserStatus } from "@commons/user.ts";
 import { Users } from "@src/models/user.ts";
 import { ActivityType } from "@commons/activity.ts";
-import { FileTypes } from "@commons/file.ts";
+import { FileTypes, isImageType } from "@commons/file.ts";
 import * as storage from "@src/services/storage.ts";
 import * as processing from "@src/services/processing.ts";
 import { emitFileRemoved } from "@src/services/socket.ts";
@@ -18,9 +18,9 @@ import { signDownloadToken, verifyDownloadToken } from "@src/services/auth.ts";
 // Once uploaded, only the update notes can change (the stored file and its version are fixed; upload a new version instead)
 const FILE_UPDATE_FIELDS = ["updates"] as const;
 
-// What a viewer needs on the dataset to read a file, its bytes or its record: covers are shown to anyone who can see the dataset,
-// data files (RDS, tissue map) need DOWNLOAD, so someone who may only view the plots does not learn what was uploaded
-const readAccess = (type: FileTypes) => (type === FileTypes.COVER ? PermissionOptions.VIEW : PermissionOptions.DOWNLOAD);
+// What a viewer needs on the dataset to read a file, its bytes or its record: images (cover, preview) are shown to anyone who can see
+// the dataset, data files (RDS, tissue map) need DOWNLOAD, so someone who may only view the plots does not learn what was uploaded
+const readAccess = (type: FileTypes) => (isImageType(type) ? PermissionOptions.VIEW : PermissionOptions.DOWNLOAD);
 
 // Files follow the access rules of their dataset: VIEW (covers) or DOWNLOAD (data files) to read, EDIT to upload (see services/tus.ts), change or delete.
 // Loads a file and checks the caller's access to its dataset (`min` can depend on the file); on failure it sends 404/403 and returns null
@@ -116,8 +116,8 @@ const parseType = (value: unknown) => {
 };
 
 /**
- * GET /current/:datasetId/:type/content : sends the current file of that type (cover image inline, other files as a download), with Range support.
- * Needs VIEW access to the dataset for covers and DOWNLOAD for data files (404 if there is no such file or the dataset is not visible, 403 otherwise),
+ * GET /current/:datasetId/:type/content : sends the current file of that type (images inline, other files as a download), with Range support.
+ * Needs VIEW access to the dataset for images (cover, preview) and DOWNLOAD for data files (404 if there is no such file or the dataset is not visible, 403 otherwise),
  * or a valid ?token= from the download-token route below, which is how a browser download (no Authorization header) proves access; the token acts as
  * the user it was issued to, whose account and access are re-checked on every use
  */
@@ -141,21 +141,20 @@ export const content = async (req: Request, res: Response) => {
     const file = await service.getCurrent(datasetId, type);
     // A token only opens the file it was issued for (if a newer version has replaced it since, the link no longer works)
     if (!file || (tokenInfo && tokenInfo.file !== file.id)) return res.status(404).json({ error: "File not found" });
-    // Covers are shown inline; everything else is sent as an attachment named after the original upload
-    const send =
-        type === FileTypes.COVER
-            ? res.sendFile.bind(res)
-            : (p: string, o: object, cb: (e?: Error) => void) => res.download(p, file.ogName, o, cb);
+    // Images are shown inline; everything else is sent as an attachment named after the original upload
+    const send = isImageType(type)
+        ? res.sendFile.bind(res)
+        : (p: string, o: object, cb: (e?: Error) => void) => res.download(p, file.ogName, o, cb);
     send(storage.storedPath(file), { dotfiles: "allow", headers: { "Cache-Control": "private, no-cache" } }, (err?: Error) => {
         // The record exists but the file is gone from disk (or the client hung up, which needs no answer)
         if (err) {
             if (!res.headersSent) res.status(404).json({ error: "File not found" });
             return;
         }
-        // Logged when the file is actually sent, not when a download token is issued. Covers are not downloads, and a Range request
+        // Logged when the file is actually sent, not when a download token is issued. Images are not downloads, and a Range request
         // that doesn't start at the beginning is a resumed download that was already logged
         const range = req.headers.range;
-        if (type !== FileTypes.COVER && (!range || /^bytes=0-/.test(range)))
+        if (!isImageType(type) && (!range || /^bytes=0-/.test(range)))
             void logActivity(res, ActivityType.FILE_DOWNLOADED, {
                 file_id: file.id,
                 dataset_id: file.dataset_id,

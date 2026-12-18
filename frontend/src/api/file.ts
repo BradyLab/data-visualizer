@@ -48,10 +48,10 @@ export const fileApi = {
         });
     },
 
-    /** GET /files/current/:datasetId/COVER/content : the dataset's current cover image, or null if it has none (other errors still reject) */
-    async getCover(datasetId: string): Promise<Blob | null> {
+    /** GET /files/current/:datasetId/:type/content : the dataset's current image of that type (cover or preview), or null if it has none (other errors still reject) */
+    async getImage(datasetId: string, type: FileTypes): Promise<Blob | null> {
         try {
-            const response = await axios.get<Blob>(`${baseURL}/${apis.FILE}/current/${datasetId}/${FileTypes.COVER}/content`, {
+            const response = await axios.get<Blob>(`${baseURL}/${apis.FILE}/current/${datasetId}/${type}/content`, {
                 responseType: "blob",
             });
             return response.data;

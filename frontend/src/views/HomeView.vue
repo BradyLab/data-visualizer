@@ -2,7 +2,7 @@
 // Home page view: lists all datasets as clickable cards
 import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
-import DatasetCover from "@src/components/DatasetCover.vue";
+import DatasetImage from "@src/components/DatasetImage.vue";
 import MarkdownContent from "@src/components/MarkdownContent.vue";
 import { useAuthStore } from "@src/stores/auth";
 import { useDatasetStore } from "@src/stores/dataset";
@@ -57,7 +57,7 @@ function navTo(route: string) {
                 <!-- :to makes the card a real link, so it can be tabbed to and opened in a new tab -->
                 <v-card class="flex-grow-1 d-flex flex-column" :to="'/dataset/' + dataset.url">
                     <!-- Cover image, or a color block when the dataset has none -->
-                    <DatasetCover :dataset-id="dataset.id" :height="110" />
+                    <DatasetImage :dataset-id="dataset.id" :height="110" />
                     <v-card-item>
                         <v-card-title tag="h2" class="text-body-2 font-weight-bold">{{ dataset.name }}</v-card-title>
                         <v-card-subtitle>

@@ -35,10 +35,10 @@ test('a cover uploaded while the home page is open replaces the placeholder bloc
   await gotoLive(page, '/home')
   await firstCoverRequest
   const card = page.locator('.v-card', { hasText: dataset.name })
-  await expect(card.locator('.cover-fallback')).toBeVisible()
+  await expect(card.locator('.image-fallback')).toBeVisible()
 
   await uploadFileOk(request, lab, dataset.id, FileTypes.COVER, 'cover.png', PNG)
-  await expect(card.locator('.cover-fallback')).toHaveCount(0)
+  await expect(card.locator('.image-fallback')).toHaveCount(0)
   // Vuetify only creates the <img> of a card that has scrolled into view, and with many datasets this one may be far down the page
   await card.scrollIntoViewIfNeeded()
   await expect(card.locator('img')).toBeVisible()
