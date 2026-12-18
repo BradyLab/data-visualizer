@@ -52,6 +52,14 @@ vi.mock("@src/stores/file", async () => {
     return { useFileStore: () => h.files };
 });
 
+// The image component has its own tests (and would ask the file store for the image)
+vi.mock("@src/components/DatasetImage.vue", () => ({
+    default: {
+        props: ["datasetId", "type", "alt"],
+        template: '<div class="image" :data-id="datasetId" :data-type="type"></div>',
+    },
+}));
+
 vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -356,6 +364,46 @@ describe("processing status", () => {
 
     it("shows no status message for a ready dataset", async () => {
         expect(alerts(await render())).toEqual([]);
+    });
+});
+
+describe("preview image", () => {
+    const preview = (wrapper: Wrapper) => wrapper.find('.image[data-type="PREVIEW"]');
+    const cover = (wrapper: Wrapper) => wrapper.find('.image[data-type="COVER"]');
+
+    it("shows the cover and the preview side by side in one row", async () => {
+        const wrapper = await render();
+        expect(cover(wrapper).attributes("data-id")).toBe("d1");
+        expect(cover(wrapper).element.parentElement).toBe(preview(wrapper).element.parentElement);
+        expect(cover(wrapper).element.parentElement!.classList).toContain("d-flex");
+    });
+
+    it("shows the dataset's preview image under the Generate Plots button", async () => {
+        const wrapper = await render();
+        expect(preview(wrapper).attributes("data-id")).toBe("d1");
+        const position = button(wrapper, "Generate Plots")!.element.compareDocumentPosition(preview(wrapper).element);
+        expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it("is shown while the plots are not available", async () => {
+        find(dataset({ status: DatasetStatus.PROCESSING }));
+        const wrapper = await render();
+        expect(button(wrapper, "Generate Plots")!.attributes("disabled")).toBeDefined();
+        expect(preview(wrapper).exists()).toBe(true);
+    });
+
+    it("disappears (with the cover) when the viewer is opened, and comes back when the data stops being ready", async () => {
+        h.datasets.getViewerUrl.mockResolvedValue("/shiny/root-atlas/?viewer_ticket=t");
+        const wrapper = await render();
+        await button(wrapper, "Generate Plots")!.trigger("click");
+        await flushPromises();
+        expect(wrapper.find("iframe").exists()).toBe(true);
+        expect(preview(wrapper).exists()).toBe(false);
+        expect(cover(wrapper).exists()).toBe(false);
+        h.datasets.currentDataset = dataset({ status: DatasetStatus.PROCESSING });
+        await flushPromises();
+        expect(preview(wrapper).exists()).toBe(true);
+        expect(cover(wrapper).exists()).toBe(true);
     });
 });
 

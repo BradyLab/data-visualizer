@@ -1,4 +1,4 @@
-// Pinia store for dataset files: cached cover images, the upload in progress, and data file downloads (wraps the file API calls)
+// Pinia store for dataset files: cached images (cover, preview), the upload in progress, and data file downloads (wraps the file API calls)
 import { reactive, ref } from "vue";
 import { defineStore } from "pinia";
 import { FileTypes, isImageType } from "@commons/file";
@@ -11,6 +11,7 @@ const UPLOAD_LABELS: Record<FileTypes, string> = {
     [FileTypes.COVER]: "Uploading cover photo",
     [FileTypes.RDS]: "Uploading .rds file",
     [FileTypes.TISSUE_PLOT]: "Uploading tissue map",
+    [FileTypes.PREVIEW]: "Uploading preview image",
 };
 
 // Cache key of one dataset's image of one type

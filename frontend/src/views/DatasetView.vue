@@ -9,6 +9,8 @@ import { useAuthStore } from "@src/stores/auth";
 import { useDatasetStore } from "@src/stores/dataset";
 import { usePermissionStore } from "@src/stores/permission";
 import { DatasetStatus } from "@commons/dataset";
+import { FileTypes } from "@commons/file";
+import DatasetImage from "@src/components/DatasetImage.vue";
 import MarkdownContent from "@src/components/MarkdownContent.vue";
 
 const route = useRoute();
@@ -292,11 +294,28 @@ watch(
             </template>
         </v-alert>
 
-        <!-- Button that opens the Shiny viewer for this dataset -->
-        <div class="d-flex justify-center mt-6 mb-n8">
+        <!-- Button that opens the Shiny viewer for this dataset (once the viewer is open the empty row pulls the plots up under the page) -->
+        <div class="d-flex justify-center mt-6" :class="viewerUrl ? 'mb-n8' : 'mb-6'">
             <v-btn v-if="!viewerUrl" color="primary" :disabled="!plotsReady" :loading="viewerLoading" @click="generatePlots"
                 >Generate Plots</v-btn
             >
+        </div>
+
+        <!-- Cover and optional preview image side by side under the button (also while the plot data is not ready) until the viewer
+             opens. They share the width equally and wrap on narrow screens; an image the dataset does not have takes no space -->
+        <div v-if="!viewerUrl" class="px-12 mb-2 image-row d-flex flex-wrap ga-4">
+                <DatasetImage
+                :dataset-id="datasetStore.currentDataset.id"
+                :type="FileTypes.COVER"
+                :alt="`Cover image for ${datasetStore.currentDataset.name}`"
+                class="flex-1-1"
+            />
+            <DatasetImage
+                :dataset-id="datasetStore.currentDataset.id"
+                :type="FileTypes.PREVIEW"
+                :alt="`Preview of the plots for ${datasetStore.currentDataset.name}`"
+                class="flex-1-1"
+            />
         </div>
 
         <!-- Interactive plots from the Shiny app; it is only reachable through the backend, which checks the viewer's access -->
@@ -319,6 +338,9 @@ watch(
     line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
+}
+.image-row > * {
+    min-width: min(100%, 280px);
 }
 .viewer-frame {
     width: 100%;

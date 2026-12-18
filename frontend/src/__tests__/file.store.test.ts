@@ -96,6 +96,7 @@ describe("uploadFile", () => {
     it.each([
         [FileTypes.RDS, "Uploading .rds file"],
         [FileTypes.COVER, "Uploading cover photo"],
+        [FileTypes.PREVIEW, "Uploading preview image"],
     ])("labels a %s upload", async (type, label) => {
         const request = deferred<void>();
         vi.mocked(fileApi.uploadFile).mockReturnValue(request.promise);
@@ -142,6 +143,32 @@ describe("uploadFile", () => {
         expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
     });
 
+    it("keeps a dataset's cover and preview apart, and an upload only replaces its own kind", async () => {
+        vi.mocked(fileApi.getImage).mockResolvedValue(new Blob(["x"]));
+        vi.mocked(fileApi.uploadFile).mockResolvedValue(undefined);
+        const store = useFileStore();
+        await store.loadImage("d");
+        await store.loadImage("d", FileTypes.PREVIEW);
+        expect(fileApi.getImage).toHaveBeenCalledWith("d", FileTypes.COVER);
+        expect(fileApi.getImage).toHaveBeenCalledWith("d", FileTypes.PREVIEW);
+        expect(store.imageUrl("d", FileTypes.COVER)).toBe("blob:cover-1");
+        expect(store.imageUrl("d", FileTypes.PREVIEW)).toBe("blob:cover-2");
+        await store.uploadFile("d", FileTypes.PREVIEW, new File(["y"], "p.png"));
+        expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1);
+        expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:cover-2");
+        expect(store.imageUrl("d", FileTypes.COVER)).toBe("blob:cover-1");
+    });
+
+    it("clear() forgets every cached image of every kind", async () => {
+        vi.mocked(fileApi.getImage).mockResolvedValue(new Blob(["x"]));
+        const store = useFileStore();
+        await store.loadImage("d");
+        await store.loadImage("d", FileTypes.PREVIEW);
+        store.clear();
+        expect(store.images).toEqual({});
+        expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2);
+    });
+
     it("an upload of another kind leaves the cover alone", async () => {
         vi.mocked(fileApi.getImage).mockResolvedValue(new Blob(["x"]));
         vi.mocked(fileApi.uploadFile).mockResolvedValue(undefined);
@@ -183,5 +210,19 @@ describe("live updates", () => {
         fire(SocketEvent.FILE_REMOVED, { id: "f", dataset_id: "d", type: FileTypes.COVER });
         expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:cover-2");
         expect("COVER:d" in store.images).toBe(false);
+    });
+
+    it("drops a preview another user replaced or deleted, leaving the cover", async () => {
+        vi.mocked(fileApi.getImage).mockResolvedValue(new Blob(["x"]));
+        const store = useFileStore();
+        await store.loadImage("d");
+        await store.loadImage("d", FileTypes.PREVIEW);
+        fire(SocketEvent.FILE_UPLOADED, { file: { type: FileTypes.PREVIEW, dataset_id: "d" } });
+        expect("PREVIEW:d" in store.images).toBe(false);
+        expect(store.imageUrl("d", FileTypes.COVER)).toBe("blob:cover-1");
+        await store.loadImage("d", FileTypes.PREVIEW);
+        fire(SocketEvent.FILE_REMOVED, { id: "f", dataset_id: "d", type: FileTypes.PREVIEW });
+        expect("PREVIEW:d" in store.images).toBe(false);
+        expect(store.imageUrl("d", FileTypes.COVER)).toBe("blob:cover-1");
     });
 });
