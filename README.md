@@ -2,7 +2,7 @@
 
 Access & visualize pre-processed and pre-annotated Brady Lab single cell RNA sequencing datasets.
 
-Lab members and admins upload datasets (a Seurat `.rds` file plus a cover image and, optionally, a tissue map CSV for the tissue plot), choose who may see them, and
+Lab members and admins upload datasets (a Seurat `.rds` file plus a cover image and, optionally, a preview image and a tissue map CSV for the tissue plot), choose who may see them, and
 visitors browse them in the web app and explore interactive plots (UMAP etc.) of each dataset. Large `.rds` files (often multi-GB) are uploaded with resumable
 [tus](https://tus.io) uploads.
 
@@ -16,7 +16,7 @@ Full documentation: [Google Doc](https://docs.google.com/document/d/1VB1B6OtJmUq
 | [`backend-express/`](backend-express/README.md) | Express 5 REST API + Socket.IO + tus uploads on PostgreSQL (Sequelize) |
 | [`shiny/`](shiny/README.md) | The R Shiny plot viewer (private, reached only through the backend's proxy) and the R job that turns a `.rds` into Parquet |
 | `commons/` | TypeScript types, enums and constants shared by both sides (imported as `@commons/...`) |
-| `data/` | Local storage used by the Docker setup: uploads (`data/uploads/{rds,cover,tissue,tmp}`), plot data (`data/parquet/<dataset id>/`) and preprocessing jobs (`data/jobs/`). Git-ignored |
+| `data/` | Local storage used by the Docker setup: uploads (`data/uploads/{rds,cover,preview,tissue,tmp}`), plot data (`data/parquet/<dataset id>/`) and preprocessing jobs (`data/jobs/`). Git-ignored |
 | `docker-compose.yml` | Dev stack: Postgres, backend (port 3001), frontend (port 3000), Shiny (internal only) and the preprocess worker |
 | `docker-compose.e2e.yml` | Throwaway Postgres (port 5433) for the e2e tests |
 
@@ -28,7 +28,7 @@ Full documentation: [Google Doc](https://docs.google.com/document/d/1VB1B6OtJmUq
   get what they were granted (capped at `DOWNLOAD`); everyone, guests included, can `VIEW` public datasets.
   The rules live in `backend-express/src/services/access.ts` and `commons/permissions.ts`.
 - **Accounts** are invite-only: an admin invites a user, who gets a login link by email and a random temporary password from the admin (shown once, never emailed), and must change it on first login.
-- **Plots:** uploading an `.rds` starts a background job (`shiny/preprocess/`) that writes Parquet files, and the dataset's `status` goes `PROCESSING` → `READY` (or `FAILED`; editors can retry). When `READY`, **Generate Plots** on the dataset page opens the Shiny app in an iframe. The backend checks the user's access and proxies `/shiny/...` to Shiny, which is never exposed publicly. See [`shiny/README.md`](shiny/README.md).
+- **Plots:** uploading an `.rds` starts a background job (`shiny/preprocess/`) that writes Parquet files, and the dataset's `status` goes `PROCESSING` → `READY` (or `FAILED`; editors can retry). When `READY`, **Generate Plots** on the dataset page opens the Shiny app in an iframe. The optional preview image is shown under that button (also while the data is not ready) until the plots are opened. The backend checks the user's access and proxies `/shiny/...` to Shiny, which is never exposed publicly. See [`shiny/README.md`](shiny/README.md).
 - **Live updates:** the backend pushes changes (datasets, permissions, uploads, activity) to browsers over Socket.IO.
 - **Shared code:** both projects alias `@commons` to `commons/`, so API paths, enums and payload types are defined once.
 

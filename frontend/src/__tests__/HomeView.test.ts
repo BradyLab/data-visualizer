@@ -13,7 +13,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@src/stores/auth", () => ({ useAuthStore: () => h.auth }));
 vi.mock("@src/stores/dataset", () => ({ useDatasetStore: () => h.store }));
 // The cover has its own tests (and would ask the file store for an image)
-vi.mock("@src/components/DatasetCover.vue", () => ({
+vi.mock("@src/components/DatasetImage.vue", () => ({
     default: { props: ["datasetId", "height"], template: '<div class="cover" :data-id="datasetId"></div>' },
 }));
 
