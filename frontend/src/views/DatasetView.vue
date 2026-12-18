@@ -97,6 +97,18 @@ watch(
     }
 );
 
+// The dataset's preview image URL in the file store cache (undefined until loaded, null when it has none). The image row below is only
+// shown for a dataset with a preview, so the page asks for the preview itself (the image components only mount once it exists), and
+// again when the cached one was dropped (a new upload, or a login change). A failed request is ignored: no preview is shown
+const previewUrl = computed(() => fileStore.imageUrl(datasetStore.currentDataset?.id ?? "", FileTypes.PREVIEW));
+const hasPreview = computed(() => !!previewUrl.value);
+watch(
+    [() => datasetStore.currentDataset?.id, previewUrl],
+    ([id]) => {
+        if (id && previewUrl.value === undefined) fileStore.loadImage(id, FileTypes.PREVIEW).catch(() => {});
+    },
+    { immediate: true }
+);
 // Plots can only be shown once the server has built the plot data from the uploaded file
 const plotsReady = computed(() => datasetStore.currentDataset?.status === DatasetStatus.READY);
 // If the plot data stops being ready (e.g. a new upload is processed) the viewer closes (the backend ends its access too); forget its URL
@@ -301,9 +313,9 @@ watch(
             >
         </div>
 
-        <!-- Cover and optional preview image side by side under the button (also while the plot data is not ready) until the viewer
-             opens. They share the width equally and wrap on narrow screens; an image the dataset does not have takes no space -->
-        <div v-if="!viewerUrl" class="px-12 mb-2 image-row d-flex flex-wrap ga-4">
+        <!-- Optional preview image under the button (also while the plot data is not ready) until the viewer opens. The cover is shown
+             next to it, but only for a dataset that has a preview. They share the width equally and wrap on narrow screens -->
+        <div v-if="!viewerUrl && hasPreview" class="px-12 mb-2 image-row d-flex flex-wrap ga-4">
             <DatasetImage
                 :dataset-id="datasetStore.currentDataset.id"
                 :type="FileTypes.COVER"
