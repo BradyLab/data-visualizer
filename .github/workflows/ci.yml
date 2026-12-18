@@ -1,4 +1,4 @@
-# Runs on every push to main and on pull requests: backend checks, frontend checks, the Docker images for the R services, then the Playwright e2e tests
+# Runs on every push to main, on pull requests and by hand (workflow_dispatch): backend checks, frontend checks, the Docker images for the R services, then the Playwright e2e tests
 name: CI
 
 on:
@@ -6,6 +6,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # By hand from the Actions tab (e.g. to run again on main when a push did not start CI); images.yml publishes after a green run on main
+  workflow_dispatch:
   # Weekly (Monday 05:17 UTC) so the images are rebuilt and re-tested against the latest base images; images.yml publishes after a green run
   schedule:
     - cron: "17 5 * * 1"
