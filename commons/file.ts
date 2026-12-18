@@ -6,7 +6,6 @@ export enum FileTypes {
     COVER = "COVER",
     RDS = "RDS",
     TISSUE_PLOT = "TISSUE_PLOT",
-    // Optional image shown in place of the plots until they are generated (same rules as the cover)
     PREVIEW = "PREVIEW",
 }
 

@@ -1,8 +1,8 @@
-// File uploads made through the dataset form: cover and .rds on create, new .rds versions with notes, and a failed upload after the save
+// File uploads made through the dataset form: cover, preview and .rds on create, new .rds versions with notes, and a failed upload after the save
 import { test, expect } from '@playwright/test'
 import { FileTypes } from '@commons/file'
 import { createDataset, download, getDatasetByUrl, listFiles, login, readFile, uid, uploadFileOk } from './api'
-import { pickUmapOnly } from './dataset-form'
+import { coverInput, pickUmapOnly, previewInput } from './dataset-form'
 import { authFile } from './users'
 
 test.use({ storageState: authFile('lab') })
@@ -21,7 +21,7 @@ test('a new dataset takes a cover and an .rds file together', async ({ page, req
   await page.goto('/dataset/new')
   await page.getByPlaceholder(NAME).fill(`Both files ${slug}`)
   await page.getByPlaceholder('dataset-url').fill(slug)
-  await page.locator('input[type="file"][accept="image/*"]').setInputFiles({ name: 'cover.png', mimeType: 'image/png', buffer: PNG })
+  await coverInput(page).setInputFiles({ name: 'cover.png', mimeType: 'image/png', buffer: PNG })
   await page.locator('input[type="file"][accept=".rds"]').setInputFiles({ name: 'both.rds', mimeType: 'application/octet-stream', buffer: rds })
   await pickUmapOnly(page)
   await page.getByRole('button', { name: 'Create New Dataset' }).click()
@@ -30,6 +30,29 @@ test('a new dataset takes a cover and an .rds file together', async ({ page, req
   const dataset = await (await getDatasetByUrl(request, lab, slug)).json()
   expect((await readFile(request, lab, dataset.id, FileTypes.COVER)).body).toEqual(PNG)
   expect((await download(request, lab, dataset.id, FileTypes.RDS)).body).toEqual(rds)
+})
+
+test('a new dataset takes an optional preview image next to the cover, and is fine without one', async ({ page, request }) => {
+  const lab = await login(request, 'lab')
+  const slug = `preview-${uid()}`
+  await page.goto('/dataset/new')
+  await page.getByPlaceholder(NAME).fill(`Preview ${slug}`)
+  await page.getByPlaceholder('dataset-url').fill(slug)
+  await coverInput(page).setInputFiles({ name: 'cover.png', mimeType: 'image/png', buffer: PNG })
+  await previewInput(page).setInputFiles({ name: 'preview.png', mimeType: 'image/png', buffer: PNG })
+  await pickUmapOnly(page)
+  await page.getByRole('button', { name: 'Create New Dataset' }).click()
+  await expect(page).toHaveURL(new RegExp(`/dataset/${slug}$`))
+
+  const dataset = await (await getDatasetByUrl(request, lab, slug)).json()
+  expect((await readFile(request, lab, dataset.id, FileTypes.PREVIEW)).body).toEqual(PNG)
+  expect((await readFile(request, lab, dataset.id, FileTypes.COVER)).body).toEqual(PNG)
+  // Shown on the dataset page, under the button, until the plots are opened
+  await expect(page.getByAltText(`Preview of the plots for Preview ${slug}`)).toBeVisible()
+
+  // Without one, the dataset has no preview
+  const without = await createDataset(request, lab)
+  expect((await readFile(request, lab, without.id, FileTypes.PREVIEW)).status).toBe(404)
 })
 
 test('a new .rds version through the form keeps the history and the update notes', async ({ page, request }) => {
@@ -62,7 +85,7 @@ test('a failed upload keeps the saved dataset and stays on its edit page with th
   await page.getByPlaceholder(NAME).fill(`Failed upload ${slug}`)
   await page.getByPlaceholder('dataset-url').fill(slug)
   // The picker's accept filter is only a hint: the server is what refuses a wrong extension
-  await page.locator('input[type="file"][accept="image/*"]').setInputFiles({ name: 'cover.txt', mimeType: 'text/plain', buffer: Buffer.from('not an image') })
+  await coverInput(page).setInputFiles({ name: 'cover.txt', mimeType: 'text/plain', buffer: Buffer.from('not an image') })
   await pickUmapOnly(page)
   await page.getByRole('button', { name: 'Create New Dataset' }).click()
 
