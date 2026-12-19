@@ -883,7 +883,19 @@ server <- function(input, output, session) {
       "Pick your genes",
       choices = NULL,
       multiple = TRUE,
-      options = list(placeholder = "Search genes", maxOptions = 50, plugins = list("remove_button", "clear_button"))
+      options = list(
+        placeholder = "Search genes",
+        maxOptions = 50,
+        plugins = list("remove_button", "clear_button"),
+        # Server-side options load asynchronously, so once a search comes back empty, open the dropdown with a message
+        onLoad = I("function(data) {
+          var q = (this.lastValue || '').trim();
+          if (q && !this.search(q).items.length) {
+            this.$dropdown_content.html('<div class=\"no-results\" style=\"padding: 5px 8px;\">Gene not found</div>');
+            this.$dropdown.css('width', this.$control.outerWidth()).show();
+          }
+        }")
+      )
     )
   })
   observe({
